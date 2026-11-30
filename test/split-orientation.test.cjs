@@ -45,6 +45,86 @@ test('toggleSplitOrientation: 翻转 splitOrientation 并切换 split-vertical �
   });
 });
 
+test('toggleSplitOrientation: 切换后稳定态二次 refresh + 按行锚点恢复滚动（空白回归）', async () => {
+  await withEditor({}, async (w, ed) => {
+    enterEditSplit(w);
+    ed.settings.splitOrientation = 'horizontal';
+    const cm = ed.cm;
+    assert.ok(cm, 'harness 应提供 cm');
+    let refreshCount = 0;
+    const scrollCalls = [];
+    cm.getScrollInfo = () => ({ top: 500, left: 7 });
+    cm.lineAtHeight = () => 19; // 锚点行 = 19 + 1 = 20
+    cm.heightAtLine = (line) => 420 + line; // 代码传 anchorLine-1=19 → 439
+    cm.refresh = () => { refreshCount++; };
+    cm.scrollTo = (x, y) => { scrollCalls.push([x, y]); };
+    // 抑制滚动同步的 save/restore
+    ed._canScroll = { editor: true, preview: true };
+
+    ed.toggleSplitOrientation();
+    // 即时 refresh 一次（旧行为）
+    assert.strictEqual(refreshCount, 1, '切换瞬间应即时 refresh 一次');
+    // 稳定态回调用 setTimeout(280) 兜底，推进计时器
+    await new Promise((r) => setTimeout(r, 320));
+    assert.ok(refreshCount >= 2, '布局稳定后应二次 refresh（过渡结束测终态尺寸）');
+    assert.ok(scrollCalls.some(([x, y]) => x === 7 && y === 439), '应按行锚点恢复滚动（含横向位置），而非保留旧布局 scrollTop');
+    assert.deepStrictEqual(ed._canScroll, { editor: true, preview: true }, '收尾应恢复原滚动同步标志');
+  });
+});
+
+test('toggleSplitOrientation: 连续切换作废陈旧回调（防重）', async () => {
+  await withEditor({}, async (w, ed) => {
+    enterEditSplit(w);
+    ed.settings.splitOrientation = 'horizontal';
+    const cm = ed.cm;
+    let refreshCount = 0;
+    cm.getScrollInfo = () => ({ top: 0, left: 0 });
+    cm.lineAtHeight = () => 0;
+    cm.heightAtLine = () => 0;
+    cm.refresh = () => { refreshCount++; };
+    cm.scrollTo = () => {};
+
+    ed.toggleSplitOrientation(); // seq=1
+    ed.toggleSplitOrientation(); // seq=2
+    await new Promise((r) => setTimeout(r, 320));
+    // 即时 refresh 2 次（每次切换一次）+ 终态 1 次 = 3；旧轮次回调应作废
+    assert.strictEqual(refreshCount, 3, '陈旧轮次的稳定态回调应作废，不得二次 refresh');
+    assert.ok(ed._splitRestoreSeq === 2, '应记录最新轮次序号');
+  });
+});
+
+test('toggleSplitOrientation: 陈旧轮次作废时也摘掉 transitionend 监听器（防残留）', async () => {
+  await withEditor({}, async (w, ed) => {
+    enterEditSplit(w);
+    const pane = w.document.getElementById('editor-pane');
+    assert.ok(pane, '应存在 #editor-pane');
+    let added = 0;
+    let removed = 0;
+    const origAdd = pane.addEventListener.bind(pane);
+    const origRemove = pane.removeEventListener.bind(pane);
+    pane.addEventListener = (type, fn, opts) => { if (type === 'transitionend') added++; return origAdd(type, fn, opts); };
+    pane.removeEventListener = (type, fn, opts) => { if (type === 'transitionend') removed++; return origRemove(type, fn, opts); };
+    try {
+      const cm = ed.cm;
+      cm.getScrollInfo = () => ({ top: 0, left: 0 });
+      cm.lineAtHeight = () => 0;
+      cm.heightAtLine = () => 0;
+      cm.refresh = () => {};
+      cm.scrollTo = () => {};
+
+      ed.toggleSplitOrientation(); // seq=1，加 1 个监听器
+      ed.toggleSplitOrientation(); // seq=2，加 1 个；seq=1 的 setTimeout 作废时应摘掉自己的
+      await new Promise((r) => setTimeout(r, 320));
+      // 两轮各加 1，终态回调各摘 1（陈旧轮次在防重 return 之前摘，不能漏）
+      assert.strictEqual(added, 2, '每轮切换挂一个 transitionend 监听器');
+      assert.strictEqual(removed, 2, '陈旧轮次作废时也必须摘掉监听器，不得残留空回调');
+    } finally {
+      pane.addEventListener = origAdd;
+      pane.removeEventListener = origRemove;
+    }
+  });
+});
+
 test('applyPreviewPaneWidth: splitOrientation=vertical 时按 editorSplitRatioV 还原上下比例并加类', async () => {
   await withEditor({}, async (w, ed) => {
     const container = w.document.querySelector('.editor-container');

@@ -929,6 +929,32 @@
             || container.classList.contains('editor-collapsed')
             || container.classList.contains('preview-collapsed')) return;
 
+        // 2026-11-28 用户反馈：横/竖分屏切换时源码侧偶发大片空白，手动滚动才恢复。
+        // 根因：pane 有 0.2s flex 过渡，旧代码改完布局只同步调一次 cm.refresh()，测到的是
+        // 过渡中间尺寸 + 旧布局 scrollTop（codemirror.js 补丁会把真实滚动固化进 doc）；
+        // 过渡结束后无二次重测 → 行渲染到可视区外。与 theme.js 视图模式切换同口径修复：
+        // 存行锚点（宽度无关）、抑制滚动同步、布局稳定后 refresh + 按锚点恢复。
+        const cm = this.cm;
+        let anchorLine = null;
+        let prevScroll = null;
+        if (cm) {
+          try {
+            const si = cm.getScrollInfo();
+            prevScroll = { left: si.left || 0, top: si.top || 0 };
+            anchorLine = cm.lineAtHeight(si.top, 'local') + 1;
+          } catch (_) { /* 锚点失效时回退像素值 */ }
+        }
+        // 保留原值（不用 _resumeScroll——它会无条件把两个标志置 true，覆盖其他模块的抑制态）
+        const prevCanScroll = this._canScroll
+          ? { editor: this._canScroll.editor, preview: this._canScroll.preview }
+          : null;
+        if (this._canScroll) { this._canScroll.editor = false; this._canScroll.preview = false; }
+        // 清掉在途滚动同步调度（format.js 同款，防 throttle/debounce 尾随在抑制窗口外补跑）
+        this._scrollThrottleTimer = null;
+        this._scrollThrottlePending = null;
+        clearTimeout(this._scrollDebounceTimer);
+        this._scrollDebounceTimer = null;
+
         const nowVertical = this.settings.splitOrientation !== 'vertical'; // 翻转
         this.settings.splitOrientation = nowVertical ? 'vertical' : 'horizontal';
 
@@ -939,9 +965,76 @@
         if (previewPane) { previewPane.style.flex = ''; previewPane.style.width = ''; previewPane.style.height = ''; }
 
         this.applyPreviewPaneWidth();
-        if (this.cm) this.cm.refresh();
+        if (cm) cm.refresh();
         this.updateSideButtons();
         this.saveSettings();
+
+        // 布局稳定后的二次 refresh + 锚点恢复。防重三重：restored 幂等、seq 作废陈旧轮次、
+        // 双栏态复查（若期间切了视图模式则本轮作废，交给视图模式的恢复逻辑）。
+        // 先主动清掉上一轮的 transitionend 监听器：下方 clearTimeout 会取消旧轮的兜底
+        // 回调，若不在新轮开头摘，旧监听器永远没有执行 remove 的机会（flex:auto 未必触发过渡）。
+        if (this._splitRestoreCleanup) {
+          this._splitRestoreCleanup();
+          this._splitRestoreCleanup = null;
+        }
+        const seq = (this._splitRestoreSeq = (this._splitRestoreSeq || 0) + 1);
+        clearTimeout(this._splitRestoreTimer);
+        let restored = false;
+        let onEnd = null;
+        const cleanup = () => {
+          if (onEnd && editorPane) {
+            editorPane.removeEventListener('transitionend', onEnd);
+            onEnd = null;
+          }
+          if (this._splitRestoreCleanup === cleanup) this._splitRestoreCleanup = null;
+        };
+        this._splitRestoreCleanup = cleanup;
+        const restoreCanScroll = () => {
+          if (prevCanScroll && this._canScroll) {
+            this._canScroll.editor = prevCanScroll.editor;
+            this._canScroll.preview = prevCanScroll.preview;
+          }
+        };
+        const stillDualPane = () => !container.classList.contains('preview-mode')
+          && !container.classList.contains('wysiwyg-mode')
+          && !container.classList.contains('text-only')
+          && !container.classList.contains('editor-collapsed')
+          && !container.classList.contains('preview-collapsed');
+        const doRestore = () => {
+          // 先摘监听器再判防重：陈旧轮次（seq 已被后续切换作废）也必须在 return 前摘掉，
+          // 否则快速连点切换时每轮残留一个 transitionend 空回调（触发即 return）。
+          cleanup();
+          if (restored || seq !== this._splitRestoreSeq) return;
+          if (!stillDualPane()) { restored = true; restoreCanScroll(); return; }
+          restored = true;
+          // 仍双栏：取消可能残留的视图模式恢复定时器（此刻已陈旧，会与本轮抢滚动定位）
+          if (this._viewModeRestoreTimer) {
+            clearTimeout(this._viewModeRestoreTimer);
+            this._viewModeRestoreTimer = null;
+          }
+          // 终态尺寸重算（纵向像素高度在过渡前后不同）+ 二次 refresh
+          this.applyPreviewPaneWidth();
+          if (cm) cm.refresh();
+          let ok = false;
+          if (cm && anchorLine != null) {
+            try {
+              const targetTop = cm.heightAtLine(Math.max(0, anchorLine - 1), 'local');
+              if (typeof targetTop === 'number') {
+                cm.scrollTo(prevScroll ? prevScroll.left : 0, targetTop);
+                ok = true;
+              }
+            } catch (_) {}
+          }
+          if (!ok && cm && prevScroll) cm.scrollTo(prevScroll.left, prevScroll.top);
+          requestAnimationFrame(restoreCanScroll);
+        };
+        // transitionend(flex) 是加速路径；flex:0 0 auto 含 auto 关键字未必触发过渡，
+        // 故 setTimeout 兜底为主路径（终态尺寸重算也只在兜底里可靠执行）。
+        if (editorPane) {
+          onEnd = (e) => { if (e.propertyName === 'flex') doRestore(); };
+          editorPane.addEventListener('transitionend', onEnd);
+        }
+        this._splitRestoreTimer = setTimeout(doRestore, 280);
       },
       // 应用分屏比例（合并自 PR #36，并扩展支持上下分屏）：
       // - 单栏/折叠态（preview-mode / editor-collapsed / preview-collapsed / wysiwyg-mode / text-only）

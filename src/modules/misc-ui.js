@@ -64,6 +64,31 @@
 
           this.handlePreviewLinkClick(link);
         }, true);
+
+        // 2026-11-28 全局外链兜底：更新说明弹窗（#update-notes-body）等非预览区域的
+        // markdown 链接之前无人拦截，Tauri WebView 默认同窗口导航 → 整个软件跳成网页。
+        // 捕获阶段先于业务 handler 拿到事件；排除 #preview（上面已专门处理，防双开）
+        // 与 wysiwyg 遮罩（其 mousedown 已调 handlePreviewLinkClick，防双开）。
+        // 只接管「会令 WebView 导航成网页」的链接：http(s)/mailto/tel + 相对链接（绝对化后
+        // 交系统浏览器）；# 锚点、带 download 的程序化链接（export.js 的 blob: 下载）、
+        // 其他非导航协议（blob:/data:/javascript: …）一律放行——否则 preventDefault 会
+        // 掐掉浏览器原生下载，且架构上任何新增的功能性 <a href> 都会被误拦。
+        document.addEventListener('click', (e) => {
+          const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+          if (!a) return;
+          if (this.preview && this.preview.contains(a)) return;
+          if (a.closest('.wysiwyg-block-mask')) return;
+          if (a.hasAttribute('download')) return; // 程序化下载链接：preventDefault 会取消下载
+          const href = a.getAttribute('href') || '';
+          if (!href || href.startsWith('#')) return;
+          // 白名单协议；无 scheme 的相对路径按相对链接接管（协议相对 //host/path 亦归此类）。
+          if (!/^(https?:|mailto:|tel:)/i.test(href) && /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
+          let abs = href;
+          try { abs = new URL(href, location.href).href; } catch (_) { /* 保留原值 */ }
+          e.preventDefault();
+          e.stopPropagation();
+          this.openExternal(abs);
+        }, true);
       },
       // 预览链接统一分派（阅读模式与所见即所得遮罩共用）：
       //   #锚点 → 滚动到目标并闪显；http(s) → 系统浏览器；.md → 打开标签页；mailto/tel → location。
@@ -202,17 +227,15 @@
           }
   
           if (href.startsWith('mailto:') || href.startsWith('tel:')) {
-            window.location.href = href;
+            // 2026-11-28：location.href/mailto 在 Tauri WebView 里是同窗口导航，
+            // 一律改走系统默认浏览器（shell.open），绝不让软件窗口跳走。
+            this.openExternal(href);
             return;
           }
   
-          try {
-            if (!await TauriApi.shellOpen(href)) {
-              window.open(href, '_blank', 'noopener,noreferrer');
-            }
-          } catch (err) {
-            window.open(href, '_blank', 'noopener,noreferrer');
-          }
+          // 2026-11-28：兜底分支同样只走系统浏览器（openExternal 内部已处理失败提示），
+          // 不再 window.open——那会在 Tauri 下开应用内 WebView 窗口。
+          this.openExternal(href);
       },
       showImageLightbox(src) {
         this.showLightbox(src, 'image');

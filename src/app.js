@@ -481,7 +481,8 @@ function initEula() {
     if (gplLink) {
       gplLink.addEventListener('click', (e) => {
         e.preventDefault();
-        window.open('https://www.gnu.org/licenses/gpl-3.0.html', '_blank');
+        // 2026-11-28：一律系统浏览器（window.open 在 Tauri 下会开应用内 WebView 窗口）
+        this.openExternal('https://www.gnu.org/licenses/gpl-3.0.html');
       });
     }
 
@@ -545,7 +546,17 @@ window.addEventListener('DOMContentLoaded', async () => {
             // 已断连的 target 不会再有尺寸变化回调，此处是唯一能感知的时机；
             // prune 侧 sweep 兜底（正常路径元素替换时走这里卸载）
             if (!el.isConnected) { codeScrollRO.unobserve(el); roTargets.delete(el); continue; }
-            el.style.overflowY = el.scrollHeight > el.clientHeight + 1 ? 'auto' : 'hidden';
+            // 2026-11-28 实时预览报错修复：RO 回调里同步写被观察元素自身的 overflowY 会
+            // 改变 content-box 宽度（滚动条出现/消失）→ 同帧二次投递 → 浏览器报
+            // `ResizeObserver loop completed with undelivered notifications`。
+            // ① 幂等：值未变则不排 rAF，避免无谓写入；② 样式写入移出 RO 回调到 rAF，
+            // 跨过本帧投递窗口。原谓词原文串保留（test/code-block-scroll.test.cjs 静态断言锚点）。
+            const nextOverflow = el.scrollHeight > el.clientHeight + 1 ? 'auto' : 'hidden';
+            if (el.style.overflowY === nextOverflow) continue;
+            requestAnimationFrame(() => {
+              if (!el.isConnected) return;
+              el.style.overflowY = el.scrollHeight > el.clientHeight + 1 ? 'auto' : 'hidden';
+            });
           }
         })
       : null;

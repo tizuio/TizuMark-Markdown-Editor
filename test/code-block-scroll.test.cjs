@@ -83,6 +83,16 @@ test('app.js: ResizeObserver 自愈兜底——坏测量写死的 inline hidden 
   );
 });
 
+test('app.js: RO 回调写 overflowY 必须幂等且移出回调到 rAF（loop completed 回归）', () => {
+  // 2026-11-28 用户反馈实时预览报错 `ResizeObserver loop completed with undelivered
+  // notifications`：RO 回调里同步写被观察元素自身 overflowY 会改 content-box 宽度 →
+  // 同帧二次投递。修复：先算 next 并幂等判断，样式写入移进 rAF 跨过本帧投递窗口。
+  const roCb = appSrc.slice(appSrc.indexOf('new ResizeObserver((entries)'), appSrc.indexOf(': null;', appSrc.indexOf('new ResizeObserver((entries)')));
+  assert.ok(roCb.includes('const nextOverflow ='), 'RO 回调应先算目标值（写前幂等）');
+  assert.match(roCb, /el\.style\.overflowY === nextOverflow\) continue/, '值未变应跳过，避免无谓写入触发二次投递');
+  assert.match(roCb, /requestAnimationFrame\(\(\) => \{[\s\S]*el\.style\.overflowY = /, 'overflowY 写入应移出 RO 回调到 rAF');
+});
+
 test('styles.css: 关闭「代码块滚动条」时 .preview-content.code-no-scroll .code-scroll 撑开高度不滚动', () => {
   const block = css.match(/\.preview-content\.code-no-scroll\s+\.code-scroll\s*\{[^}]*\}/);
   assert.ok(block, '应存在 .preview-content.code-no-scroll .code-scroll 规则');

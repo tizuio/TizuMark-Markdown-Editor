@@ -289,6 +289,66 @@ function applyTizuMarkCm5Patches() {
 
 applyTizuMarkCm5Patches();
 
+// TizuMark foldgutter addon 本地补丁（2026-11-28 用户反馈：v1.2.7 打开实时预览模式报错
+// `Cannot read properties of null (reading 'options')`）：
+// 根因是 CM5 自带竞态——onViewportChange（foldgutter.js:143）排下 400ms 定时器后，
+// 若期间关闭 foldGutter（_syncCodeFolding 在离开源码模式时 setOption(false)），teardown
+// 把 cm.state.foldGutter 置 null 但没取消定时器；回调到期走 else 分支直接调
+// updateFoldInfo（:76 读 cm.state.foldGutter.options）→ 空指针。
+// addon/fold/foldgutter.js 同样由本脚本从 node_modules 再生（不进 git），修复只存在于
+// 再生后重打的补丁里，口径同 applyTizuMarkCm5Patches：marker 幂等跳过；锚点丢失且无
+// marker = vendor 源码变了 → exit 1，绝不静默丢失。
+function applyTizuMarkFoldGutterPatches() {
+  const dest = path.join(LIB, 'codemirror', 'addon', 'fold', 'foldgutter.js');
+  let code = fs.readFileSync(dest, 'utf8');
+  const patches = [
+    {
+      // 兜底守卫：覆盖所有调用方（onViewportChange 的 else 分支绕过 updateInViewport 的
+      // !state 守卫直接进来），state 为空时静默返回，杜绝 null.options 抛错。
+      name: 'updateFoldInfo 空守卫（teardown 后迟到回调不炸）',
+      marker: 'if (!cm.state.foldGutter) return;\n    var opts = cm.state.foldGutter.options',
+      from: '  function updateFoldInfo(cm, from, to) {\n    var opts = cm.state.foldGutter.options, cur = from - 1;',
+      to: '  function updateFoldInfo(cm, from, to) {\n    // TizuMark 补丁（2026-11-28 实时预览空指针）：teardown 后 state 已置 null，迟到的\n    // 400ms 回调仍会走到本函数（onViewportChange 的 else 分支绕过 updateInViewport 守卫）。\n    // 此处按当前 state 判空，空则直接返回——不可读闭包里的旧 state 引用。\n    if (!cm.state.foldGutter) return;\n    var opts = cm.state.foldGutter.options, cur = from - 1;',
+    },
+    {
+      // 治本：teardown 时取消在途定时器，从源头避免迟到回调。
+      name: 'foldGutter teardown 取消在途 changeUpdate 定时器',
+      marker: 'if (tmState && tmState.changeUpdate) clearTimeout(tmState.changeUpdate);',
+      from: '    if (old && old != CodeMirror.Init) {\n      cm.clearGutter(cm.state.foldGutter.options.gutter);',
+      to: '    if (old && old != CodeMirror.Init) {\n      // TizuMark 补丁（2026-11-28 实时预览空指针）：关闭 foldGutter 时取消尚未到期的\n      // viewportChange 定时器，避免 400ms 后旧回调读到已被置 null 的 state.options。\n      var tmState = cm.state.foldGutter;\n      if (tmState && tmState.changeUpdate) clearTimeout(tmState.changeUpdate);\n      cm.clearGutter(cm.state.foldGutter.options.gutter);',
+    },
+    {
+      // 竞态保险：定时器闭包捕获的 state 是旧对象引用；若期间经历 关→开，旧回调比对不上
+      // 当前 state（已非同一实例），直接作废，防止按过期的 from/to 更新 gutter。
+      name: 'viewportChange 迟到回调校验 state 实例一致性',
+      marker: 'if (cm.state.foldGutter !== state) return;\n      var vp = cm.getViewport();',
+      from: '    state.changeUpdate = setTimeout(function() {\n      var vp = cm.getViewport();',
+      to: '    state.changeUpdate = setTimeout(function() {\n      // TizuMark 补丁（2026-11-28 实时预览空指针）：闭包 state 是旧实例，若期间经历\n      // 关→开则与当前 cm.state.foldGutter 不是同一对象，旧回调必须作废。\n      if (cm.state.foldGutter !== state) return;\n      var vp = cm.getViewport();',
+    },
+  ];
+  let bad = 0;
+  for (const p of patches) {
+    if (code.indexOf(p.marker) !== -1) {
+      console.log('[ensure-vendor] foldgutter 补丁已在（幂等跳过）：' + p.name);
+      continue;
+    }
+    if (code.indexOf(p.from) === -1) {
+      console.error(`[ensure-vendor] foldgutter 补丁锚点未找到：${p.name}（vendor 源码已变化，须更新补丁；拒绝继续以免修复静默丢失）`);
+      bad++;
+      continue;
+    }
+    code = code.replace(p.from, p.to);
+    console.log('[ensure-vendor] foldgutter 补丁已应用：' + p.name);
+  }
+  fs.writeFileSync(dest, code);
+  if (bad > 0) {
+    console.error(`[ensure-vendor] ${bad} 个 foldgutter 补丁未应用，vendor 不完整`);
+    process.exit(1);
+  }
+}
+
+applyTizuMarkFoldGutterPatches();
+
 // TizuMark continuelist addon 本地补丁（2026-10-28 用户要求：空嵌套引用行回车逐级退出；
 // 2026-10-25 补充：块中间的空引用行回车 = 续行，不得跳出——否则引用块从中间断成两块）：
 // addon/edit/continuelist.js 同样由本脚本从 node_modules 再生（不进 git），修复只存在于

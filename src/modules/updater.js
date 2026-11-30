@@ -363,9 +363,24 @@
         }
       },
       openExternal(url) {
+        if (!url) return;
+        const fail = () => {
+          // 2026-11-28 用户要求：软件里点网址一律走系统默认浏览器，绝不在软件内打开。
+          // capabilities 放行了 core:webview:allow-create-webview-window，window.open('_blank')
+          // 在 Tauri v2 下会创建应用内 WebView 窗口 = 仍在软件中打开，故彻底移除该 fallback。
+          // 失败时给出可选中复制的纯文本 URL（toast detail 是 textContent，用户可手动粘浏览器）。
+          // 例外：mailto:/tel: 是唤起系统程序的协议而非网页导航，location.href 只会调起
+          // 默认邮件/拨号客户端，不会把 WebView 跳成网页；浏览器调试页无 __TAURI__ 时
+          // shellOpen 恒返回 false，对这两类回退以保住可用性。http(s) 一律不回退。
+          if (/^(mailto:|tel:)/i.test(url)) {
+            window.location.href = url;
+            return;
+          }
+          this.showToast({ title: this.t('openExternalFailed'), detail: url }, 'warning', { duration: 12000 });
+        };
         TauriApi.shellOpen(url).then((opened) => {
-          if (!opened) window.open(url, '_blank', 'noopener,noreferrer');
-        });
+          if (!opened) fail();
+        }).catch(fail);
       },
       async minimizeWindow() {
         try {
