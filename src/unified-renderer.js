@@ -237,6 +237,24 @@ function isAtBlockStart(content, i) {
   return true;
 }
 
+// 表格行判定：行首（跳过缩进与 > 引用前缀）是 | 才算表格行。
+// 行内公式里的「 | 」只有落在表格行上才可能是列分隔符；段落里的 p(x | z)
+// 是合法条件概率写法，不能因为 inner 出现「 | 」就整体拒绝。
+function isTableRowLine(content, i) {
+  const lineStart = content.lastIndexOf('\n', i - 1) + 1;
+  let j = lineStart;
+  while (j < i) {
+    if (content[j] === ' ' || content[j] === '\t') { j++; continue; }
+    if (content[j] === '>') {
+      j++;
+      if (j < i && (content[j] === ' ' || content[j] === '\t')) j++;
+      continue;
+    }
+    return content[j] === '|';
+  }
+  return false; // 公式就在行首，前面没有 | 前缀，不可能是表格行
+}
+
 // Guard math blocks: $$...$$ → <!--MATHBLOCK_N--> and $...$ → <!--MATHBLOCK_N-->
 
 // 行内公式占位符必须包 <span>：裸 <!--MATHBLOCK_N--> 若落在「块内容开头」（段落行首、
@@ -546,10 +564,11 @@ function guardMathBlocks(content) {
             break;
           }
           // 不成对/跨行一律不当公式。
-          // | 两侧紧邻空白（" | " 或行首/行尾空白+竖线）时视为表格列分隔符，保守拒绝；
-          // 紧邻非空白（如 P(A|B)、k|z）是条件概率/绝对值等合法数学符号，放行并保护占位。
+          // | 两侧紧邻空白（" | "）只在表格行上才视为列分隔符，保守拒绝（否则占位符
+          // 会吃掉分隔符、把表格结构打散）；段落里的 p(x | z) 属合法条件概率，放行。
+          // 紧邻非空白（如 P(A|B)、k|z）无论在哪都是合法数学符号。
           let reject = /[\n\r]/.test(inner);
-          if (!reject && inner.includes('|') && /(?:^|\s)\|(?:\s|$)/.test(inner)) {
+          if (!reject && inner.includes('|') && /(?:^|\s)\|(?:\s|$)/.test(inner) && isTableRowLine(content, start)) {
             reject = true;
           }
           if (!reject) {
