@@ -40,6 +40,18 @@ test('new-file-safety: pathExists 大小写不敏感（与 _pathKey 一致）', 
   } finally { cleanup(w); }
 });
 
+test('new-file-safety: 兼容 Rust DirListing 对象返回（真机 list_dir 非裸数组）', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    // 真机 Rust list_dir 返回 { entries, truncated }，旧 mock 用裸数组掩盖了这一差异
+    w.TauriApi.listDir = async ({ path }) => path === '/docs'
+      ? { entries: [{ name: 'a.md', path: '/docs/a.md', is_dir: false, size: 1, mtime: 1, created: 1 }], truncated: false }
+      : { entries: [], truncated: false };
+    assert.strictEqual(await ed.pathExists('/docs/a.md'), true, 'DirListing 结构应识别已存在文件');
+    assert.strictEqual(await ed.uniqueFilePath('/docs/a.md'), '/docs/a (1).md', '唯一路径应基于真实返回结构改名');
+  } finally { cleanup(w); }
+});
+
 test('new-file-safety: 文件树新建走 create_new，自动改名后打开并聚焦', async () => {
   const { w, ed } = await makeEditor();
   try {

@@ -810,7 +810,12 @@
           const parent = this.parentPath(path);
           const name = this.baseName(path);
           if (!parent) return false;
-          const entries = await TauriApi.listDir({ path: parent });
+          const listing = await TauriApi.listDir({ path: parent });
+          // Rust list_dir 返回 DirListing { entries, truncated }（非裸数组）；
+          // 老测试 mock / 降级路径仍可能返回裸数组，两种口径都要吃。
+          const entries = Array.isArray(listing)
+            ? listing
+            : (listing && Array.isArray(listing.entries) ? listing.entries : []);
           // Windows 文件系统大小写不敏感，_pathKey 是项目统一的路径比较口径
           const key = this._pathKey(name);
           return entries.some(e => this._pathKey(e.name) === key);
