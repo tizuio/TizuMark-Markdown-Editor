@@ -215,6 +215,8 @@ async function buildEnv(options = {}) {
   w.CodeMirror = require('codemirror');
   require('codemirror/addon/search/searchcursor');
   require('codemirror/addon/search/search.js'); // 统一加载，避免个别测试按需加载导致 require 缓存中 CodeMirror.commands 状态不一致
+  // KaTeX 补全依赖 show-hint addon（index.html 已从 vendor 引入，harness 用同版 npm 包对齐）
+  require('codemirror/addon/hint/show-hint.js');
 
   const modulesDir = path.join(ROOT, 'src', 'modules');
   const allModuleFiles = fs.readdirSync(modulesDir)

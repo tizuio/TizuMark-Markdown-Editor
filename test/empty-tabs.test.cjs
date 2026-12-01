@@ -168,7 +168,7 @@ test('空态: saveSession 写 emptyTabs，restoreSession 重启后保持空态',
   await withEditor({}, async (w, ed) => {
     await enterEmpty(ed);
     const parsed = JSON.parse(w.localStorage.getItem('tizumark-session'));
-    assert.strictEqual(parsed.version, 2);
+    assert.strictEqual(parsed.version, 3);
     assert.strictEqual(parsed.emptyTabs, true, '必须区分「关光了」与「只有未保存空白文档」');
     assert.strictEqual(parsed.tabs.length, 0);
 

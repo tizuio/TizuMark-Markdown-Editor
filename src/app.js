@@ -36,6 +36,8 @@ class MarkdownEditor {
     this.cm = null;
     this.workspaceFolder = null;
     this.expandedFolders = new Set();
+    // 按文件夹保存的标签会话：key 用 _pathKey(folderPath)，value = {tabs, activeFilePath, emptyTabs, expandedFolders}
+    this.folderSessions = {};
     // 文件树右键菜单状态（合并自 PR #36）：_fileTreeCtx 为当前右键/点击目标 {path, isDir, nodeEl}；
     // _fileClipboard 为剪切/复制状态 {op:'cut'|'copy', path, isDir}，粘贴时据此调用 move/copy
     this._fileTreeCtx = null;

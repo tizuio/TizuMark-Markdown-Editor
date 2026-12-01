@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="lib/codemirror/codemirror.css">
   <link rel="stylesheet" href="lib/codemirror/theme/material-darker.css">
   <link rel="stylesheet" href="lib/codemirror/addon/dialog/dialog.css">
+  <link rel="stylesheet" href="lib/codemirror/addon/hint/show-hint.css">
   <link rel="stylesheet" href="lib/highlight.js/github.min.css" id="highlight-theme">
     <link rel="stylesheet" href="lib/katex/katex.min.css">
   <!-- P0-1 全局错误兜底：在首个业务脚本之前注册。
@@ -578,6 +579,7 @@
   <script src="lib/codemirror/addon/search/searchcursor.js"></script>
   <script src="lib/codemirror/addon/search/jump-to-line.js"></script>
   <script src="lib/codemirror/addon/dialog/dialog.js"></script>
+  <script src="lib/codemirror/addon/hint/show-hint.js"></script>
   <script src="lib/codemirror/addon/selection/active-line.js"></script>
   <!-- 源码模式区块折叠：foldcode 提供 foldCode/foldAll 等命令，foldgutter 提供行号槽里的
        折叠箭头。折叠范围由 modules/code-fold.js 自定义（标题章节 / 围栏与公式 / 长段落）。 -->
@@ -1537,6 +1539,7 @@
 <script src="modules/font.js"></script>
 <script src="modules/shortcuts.js"></script>
 <script src="modules/code-fold.js"></script>
+<script src="modules/katex-hint.js"></script>
 <script src="modules/editor-core.js"></script>
 <script src="modules/tabs.js"></script>
 <script src="modules/find.js"></script>

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
+use std::io::Write;
 use std::ops::Deref;
 use encoding_rs::GB18030;
 use std::sync::Mutex;
@@ -682,9 +683,22 @@ async fn search_in_files(
 }
 
 #[tauri::command]
-fn write_file(path: String, content: String) -> Result<(), String> {
+fn write_file(path: String, content: String, create_new: Option<bool>) -> Result<(), String> {
     let _ = safe_write_target(&path)?;
-    fs::write(&path, &content).map_err(|e| e.to_string())
+    if create_new.unwrap_or(false) {
+        // 新建语义：目标已存在时原子失败，绝不覆盖用户数据。
+        // ALREADY_EXISTS 前缀供前端识别并自动追加序号重试；其他 IO 错误原样透传。
+        let opened = fs::OpenOptions::new().write(true).create_new(true).open(&path);
+        match opened {
+            Ok(mut file) => file.write_all(content.as_bytes()).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                Err(format!("ALREADY_EXISTS: {}", path))
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    } else {
+        fs::write(&path, &content).map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command]
@@ -2404,12 +2418,33 @@ fn test_build_cdp_print_params_outline_disabled() {
         let tmp = std::env::temp_dir().join("tizumark_write_test.txt");
         let _ = fs::remove_file(&tmp);
         let content = "# 标题\n\n正文内容";
-        let w = write_file(tmp.to_str().unwrap().to_string(), content.to_string());
+        let w = write_file(tmp.to_str().unwrap().to_string(), content.to_string(), None);
         assert!(w.is_ok(), "write_file 应成功");
         // 用底层 read_file 读回验证
         let r = read_file(tmp.to_str().unwrap().to_string());
         assert!(r.is_ok());
         assert_eq!(r.unwrap(), content);
+        let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_write_file_create_new_is_atomic() {
+        // 新建语义（前端自动补序号防覆盖的原生层兜底）：
+        // create_new=true 首次成功；再次写同名必须失败且不覆盖；普通写仍可覆盖。
+        let tmp = std::env::temp_dir().join("tizumark_create_new_test.txt");
+        let _ = fs::remove_file(&tmp);
+        let p = tmp.to_str().unwrap().to_string();
+        assert!(write_file(p.clone(), "first".to_string(), Some(true)).is_ok(),
+            "create_new=true 首次写入应成功");
+        let second = write_file(p.clone(), "second".to_string(), Some(true));
+        assert!(second.is_err(), "create_new=true 写同名必须失败");
+        assert!(second.unwrap_err().starts_with("ALREADY_EXISTS:"),
+            "冲突错误应带 ALREADY_EXISTS 前缀供前端识别并追加序号重试");
+        assert_eq!(read_file(p.clone()).unwrap(), "first",
+            "冲突写入不得覆盖已有内容");
+        assert!(write_file(p.clone(), "third".to_string(), None).is_ok(),
+            "普通保存（不传 create_new）仍应覆盖写");
+        assert_eq!(read_file(p.clone()).unwrap(), "third", "普通写应覆盖成功");
         let _ = fs::remove_file(&tmp);
     }
 

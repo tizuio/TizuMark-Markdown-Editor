@@ -8780,3 +8780,15 @@ body.custom-bg-active #preview {
 [data-theme="dark"] .preview-content img {
   background: repeating-conic-gradient(#c9cdd4 0% 25%, #9aa0aa 0% 50%) 50% / 20px 20px;
 }
+
+/* KaTeX 命令补全弹层：show-hint 默认 z-index:10 会被 slash 面板（1200）/提示条盖住。
+   追加在文件末尾，避免命中 view-mode-wysiwyg 的 quote 重言簇字符窗口断言。 */
+body .CodeMirror-hints {
+  z-index: 1201;
+  background: var(--bg-primary, #fff);
+  color: var(--text-primary, #222);
+  border: 1px solid var(--border-color, #ccc);
+  box-shadow: var(--shadow-md, 2px 3px 5px rgba(0,0,0,.2));
+}
+body .CodeMirror-hint { color: inherit; }
+body li.CodeMirror-hint-active { background: var(--accent-color, #08f); color: #fff; }

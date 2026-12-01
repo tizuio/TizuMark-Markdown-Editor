@@ -105,34 +105,51 @@
           const raw = localStorage.getItem(this.sessionKey());
           if (!raw) return null;
           const data = JSON.parse(raw);
-          if (!data || data.version !== 2) return null;
+          // v3 兼容读 v2：v2 没有 folderSessions，补空对象即可（顶层 tabs 仍是当前文件夹）
+          if (!data || (data.version !== 2 && data.version !== 3)) return null;
+          if (!data.folderSessions || typeof data.folderSessions !== 'object') data.folderSessions = {};
           return data;
         } catch (e) {
           return null;
         }
       },
+      _serializeTabs() {
+        return this.tabs
+          .filter(t => t.filePath)
+          .map(t => ({
+            name: t.name,
+            filePath: t.filePath,
+            cursorPos: t.cursorPos || { line: 0, ch: 0 },
+            scrollPos: t.scrollPos || { top: 0, left: 0 },
+            previewScrollTop: t.previewScrollTop || 0,
+            fileMeta: t.fileMeta || null,
+          }));
+      },
+      // 当前文件夹的标签快照。切换文件夹前调用；切走时 tab 被关闭，切回靠它恢复。
+      _snapshotCurrentFolder() {
+        if (!this.workspaceFolder) return;
+        if (!this.folderSessions || typeof this.folderSessions !== 'object') this.folderSessions = {};
+        this.folderSessions[this._pathKey(this.workspaceFolder)] = {
+          tabs: this._serializeTabs(),
+          activeFilePath: (this.activeTab && this.activeTab.filePath) ? this.activeTab.filePath : null,
+          emptyTabs: this.tabs.length === 0,
+          expandedFolders: this.expandedFolders ? Array.from(this.expandedFolders) : [],
+        };
+      },
       saveSession() {
         try {
-          const tabs = this.tabs
-            .filter(t => t.filePath)
-            .map(t => ({
-              name: t.name,
-              filePath: t.filePath,
-              cursorPos: t.cursorPos || { line: 0, ch: 0 },
-              scrollPos: t.scrollPos || { top: 0, left: 0 },
-              previewScrollTop: t.previewScrollTop || 0,
-              fileMeta: t.fileMeta || null,
-            }));
+          // 兜底：若调用点在切换流程之外直接落盘，也把当前文件夹快照带上。
+          this._snapshotCurrentFolder();
           const data = {
-            version: 2,
-            // saveSession 只序列化有 filePath 的标签，tabs:[] 既可能是「用户关光了标签」，
-            // 也可能是「只有一个未保存的空白文档」。显式标志让重启后能保持空态。
-            // 旧版本读不到该字段会按 tabs:[] 回退默认单标签，属安全降级。
+            version: 3,
+            // 顶层 emptyTabs 必须保留：无 workspaceFolder（只开单文件或首次启动）时
+            // 没有 folderSessions key 可挂，关光标签重启仍要靠它维持空态。
             emptyTabs: this.tabs.length === 0,
             activeFilePath: (this.activeTab && this.activeTab.filePath) ? this.activeTab.filePath : null,
-            tabs,
+            tabs: this._serializeTabs(),
             workspaceFolder: this.workspaceFolder || null,
             expandedFolders: this.expandedFolders ? Array.from(this.expandedFolders) : [],
+            folderSessions: this.folderSessions || {},
           };
           localStorage.setItem(this.sessionKey(), JSON.stringify(data));
         } catch (e) { /* ignore */ }
@@ -163,6 +180,7 @@
       async restoreSession() {
         const session = this.loadSession();
         if (!session) return false;
+        this.folderSessions = session.folderSessions || {};
         const tabs = session.tabs || [];
         const workspaceFolder = session.workspaceFolder || null;
         // 允许 0 标签：命中 emptyTabs 时直接覆盖构造器默认单标签并进入空态，
@@ -175,7 +193,8 @@
             this.workspaceFolder = workspaceFolder;
             this.expandedFolders = new Set(session.expandedFolders || []);
             await this.renderFolderTree();
-            this.showSidebar();
+            this.applySidebarState();
+            this.updateOutline();
             this.startFolderWatch();
           }
           return true;
@@ -228,9 +247,7 @@
               active.savedContent = content;
             } catch (e) {
               // 读盘失败（文件被删除/移动/无权限）：保留标签页但标记为加载失败，
-              // 不再静默置空 content/savedContent（避免后续保存用空内容覆盖原文件）
-              active.content = '';
-              active.savedContent = '';
+              // 不改 content/savedContent（避免后续保存用空内容覆盖原文件）
               active._loadError = true;
               this.reportError('E_NOT_FOUND', { context: { path: active.filePath }, params: { name: active.name }, error: e });
             }
@@ -253,6 +270,9 @@
         this.updateTabBar();
         this.updateTabDisplay();
         this.syncViewModeToTab();
+        // 会话恢复也要按后缀重算高亮：否则重启后 txt 仍带 gfm 高亮
+        this._applyCodeMode(active && active.filePath && window.FileTypes && window.FileTypes.extOf
+          ? window.FileTypes.extOf(active.filePath) : '');
         await this.updatePreview();
         // 统一恢复该 tab 记忆的编辑器/预览滚动位置（临时关闭滚动同步避免互相重定位）
         this._restoreSwitchScroll(restoreScroll, restorePreviewTop);
@@ -264,7 +284,8 @@
           this.workspaceFolder = workspaceFolder;
           this.expandedFolders = new Set(session.expandedFolders || []);
           await this.renderFolderTree();
-          this.showSidebar();
+          this.applySidebarState();
+          this.updateOutline();
           this.saveSession();
           this.startFolderWatch();
         }
@@ -333,6 +354,14 @@
       // 非 Markdown 明文文件：按扩展名选择 CodeMirror 语法高亮模式（仅高亮，不改变编辑行为）
       _applyCodeMode(ext) {
         if (!this.cm || typeof this.cm.setOption !== 'function') return;
+        // .txt 是纯文本：显式关掉所有语法高亮（不能提前 return，否则会继承上一个标签的 mode）。
+        const _ext = (ext || '').toLowerCase();
+        const _isTxt = _ext === 'txt' || (!ext && this.activeTab && this.activeTab.filePath
+          && /\.txt$/i.test(this.activeTab.filePath));
+        if (_isTxt) {
+          try { this.cm.setOption('mode', null); } catch (e) { /* CM5 支持 null，兜底忽略 */ }
+          return;
+        }
         // md/markdown 与未知扩展名兜底必须复用 editor-core 的基础配置（TMConst.MD_MODE_CFG，
         // 含行内格式 token 中和 tokenTypeOverrides）——裸 'gfm' 字符串会把该配置整体覆盖丢失，
         // **粗体** 等重新出现格式化外观（2026-11-15 真机实锤：打开 demo.md 后 token 回退）。
@@ -365,20 +394,128 @@
           this.setStatus(this.t('openFailed') + ': ' + e);
         }
       },
+      // 切换文件夹前处理所有脏标签：保存 / 放弃（回退内容但保留 tab）/ 取消（中止切换）。
+      // 必须在任何 workspaceFolder / DOM / watcher 副作用之前执行，取消后才能保持原状。
+      async _promptAllDirtyTabs() {
+        for (const tab of this.tabs) {
+          if (!tab.isModified) continue;
+          const result = await this.showSaveDialog(this.t('saveChanges'), `${tab.name} ${this.t('fileModified')}`);
+          if (result === 'cancel') return false;
+          if (result === 'discard') {
+            tab.content = tab.savedContent;
+            continue;
+          }
+          try {
+            if (tab.filePath) {
+              await TauriApi.writeFile({ path: tab.filePath, content: tab.content });
+            } else {
+              const picked = await dialogSave({
+                filters: [
+                  { name: 'Markdown', extensions: ['md'] },
+                  { name: this.t('allFiles'), extensions: ['*'] }
+                ]
+              });
+              if (!picked) return false;
+              tab.filePath = await this.writeNewFileSafe(picked, tab.content);
+              tab.name = this.baseName(tab.filePath);
+            }
+            tab.savedContent = tab.content;
+            await this.refreshFileMeta(tab);
+          } catch (e) {
+            this.setStatus(`${this.t('saveFailed')}: ${e}`);
+            return false;
+          }
+        }
+        return true;
+      },
+      // 从文件夹快照恢复标签（视图上恢复，不复用 restoreSession——后者会覆盖全局 workspaceFolder）。
+      async _restoreFolderSnapshot(snap) {
+        snap = snap || {};
+        const states = Array.isArray(snap.tabs) ? snap.tabs : [];
+        const restored = [];
+        for (const st of states) {
+          if (!st.filePath) continue;
+          const tab = new Tab(st.name || this.baseName(st.filePath), '', st.filePath, 'markdown');
+          if (window.FileTypes && window.FileTypes.classifyFile) tab.kind = window.FileTypes.classifyFile(st.filePath);
+          tab.cursorPos = st.cursorPos || { line: 0, ch: 0 };
+          tab.scrollPos = st.scrollPos || { top: 0, left: 0 };
+          tab.previewScrollTop = st.previewScrollTop || 0;
+          tab.fileMeta = st.fileMeta || null;
+          tab._loaded = false;
+          restored.push(tab);
+        }
+        this.tabs = restored;
+        this.activeTabIndex = 0;
+        if (snap.activeFilePath) {
+          const idx = this.tabs.findIndex(t => this._pathKey(t.filePath) === this._pathKey(snap.activeFilePath));
+          if (idx !== -1) this.activeTabIndex = idx;
+        }
+        if (this.tabs.length === 0) {
+          this.activeTabIndex = -1;
+          if (this.cm) this.cm.setValue('');
+          this.updateTabBar();
+          return;
+        }
+        if (this.cm && this.cm.getOption && this.cm.getOption('readOnly')) this.cm.setOption('readOnly', false);
+        const active = this.activeTab;
+        await this.ensureTabLoaded(active);
+        const cursor = active.cursorPos || { line: 0, ch: 0 };
+        const scroll = active.scrollPos || { top: 0, left: 0 };
+        const previewTop = active.previewScrollTop || 0;
+        this.cm.setValue(active.content || '');
+        this.cm.setCursor(cursor);
+        this.cm.clearHistory();
+        this.updateTabBar();
+        this.updateTabDisplay();
+        this.syncViewModeToTab();
+        this._applyCodeMode(active.filePath && window.FileTypes && window.FileTypes.extOf
+          ? window.FileTypes.extOf(active.filePath) : '');
+        await this.updatePreview();
+        this._restoreSwitchScroll(scroll, previewTop);
+        this.updateOutline();
+        this.updateWordCount();
+        this.highlightTreeActiveFile();
+      },
+      // 切换工作区的唯一入口：openFolderPath / closeFolder / goToParentWorkspace 都走这里。
+      // 切走时「关闭」旧文件夹的 tab 只是视图上移除，快照留在 folderSessions；切回自动恢复。
+      async switchWorkspace(folderPath, { confirm = true } = {}) {
+        if (!folderPath) return false;
+        const oldFolder = this.workspaceFolder || null;
+        if (oldFolder && this._pathKey(oldFolder) === this._pathKey(folderPath)) return false;
+        if (confirm && oldFolder) {
+          const ok = await this.showConfirmDialog(
+            this.t('switchWorkspaceTitle'), this.t('switchWorkspaceMsg', { path: folderPath })
+          );
+          if (!ok) return false;
+        }
+        // 保存提示必须在任何副作用之前；用户取消时 UI 与数据保持原状
+        if (!(await this._promptAllDirtyTabs())) return false;
+        this._snapshotCurrentFolder();
+        this.tabs = [];
+        this.activeTabIndex = -1;
+        if (this.cm) { this.cm.setValue(''); this.cm.clearHistory(); }
+        this.updateTabBar();
+
+        this.workspaceFolder = folderPath;
+        const snap = (this.folderSessions || {})[this._pathKey(folderPath)];
+        this.expandedFolders = new Set(snap && Array.isArray(snap.expandedFolders) ? snap.expandedFolders : []);
+        await this._restoreFolderSnapshot(snap);
+        await this.renderFolderTree();
+        this.applySidebarState();
+        this.updateOutline();
+        await this.startFolderWatch();
+        this.addRecentWorkspace(folderPath);
+        this.saveSession();
+        this.setStatus(this.t('folderOpened', { path: folderPath }));
+        return true;
+      },
       // 直接按给定路径加载为工作区目录（不走 dialog）。
       // CLI 参数 / file-open 事件 / drag-drop 都复用此入口。
       async openFolderPath(folderPath) {
         if (!folderPath) return;
         this.showLoading();
         try {
-          this.workspaceFolder = folderPath;
-          this.expandedFolders = new Set();
-          await this.renderFolderTree();
-          this.showSidebar();
-          this.startFolderWatch();
-          this.saveSession();
-          this.addRecentWorkspace(folderPath);
-          this.setStatus(this.t('folderOpened', { path: folderPath }));
+          await this.switchWorkspace(folderPath, { confirm: false });
         } catch (e) {
           this.setStatus(this.t('openFailed') + ': ' + e);
         } finally {
@@ -429,19 +566,28 @@
           this.showToast(this.t('extraDirsIgnoredBatch', { n: ignoredDirs.length }), 'warning');
         }
       },
-      closeFolder() {
+      async closeFolder() {
+        if (!(await this._promptAllDirtyTabs())) return;
+        this._snapshotCurrentFolder();
         this.workspaceFolder = null;
         this.expandedFolders = new Set();
+        this.tabs = [];
+        this.activeTabIndex = -1;
+        if (this.cm) this.cm.setValue('');
+        this.updateTabBar();
+        await this.renderFolderTree();
         this.saveSession();
-        this.renderFolderTree();
-        try { TauriApi.stopWatch().catch(() => {}); } catch (e) { /* ignore */ }
+        try { await TauriApi.stopWatch(); } catch (e) { /* ignore */ }
       },
       // 开始监听工作区目录树变化（先停掉旧的，避免重复监听）。外部增删目录/文件时会收到 folder-changed 事件
       async startFolderWatch() {
         if (!this.workspaceFolder) return;
         try { await TauriApi.stopWatch(); } catch (e) { /* ignore */ }
         try { await TauriApi.watchFolder({ path: this.workspaceFolder }); }
-        catch (e) { console.warn('[folder-watch] failed:', e); }
+        catch (e) {
+          console.warn('[folder-watch] failed:', e);
+          this.showToast(this.t('folderWatchFailed'), 'warning');
+        }
       },
       // 文件夹监听异常处理：弹确认框提供「重新监听（确认）/ 继续使用（取消）」。
       // 手动触发所以无自动重挂的风暴风险；_folderWatchDialogOpen 防重入（panic 反复时
@@ -654,13 +800,7 @@
           return;
         }
         try {
-          this.workspaceFolder = parent;
-          this.expandedFolders = new Set();
-          await this.renderFolderTree();
-          this.startFolderWatch();
-          this.saveSession();
-          this.addRecentWorkspace(parent);
-          this.setStatus(this.t('folderOpened', { path: parent }));
+          await this.switchWorkspace(parent, { confirm: false });
         } catch (e) {
           this.setStatus(this.t('openFailed') + ': ' + e);
         }
@@ -671,8 +811,67 @@
           const name = this.baseName(path);
           if (!parent) return false;
           const entries = await TauriApi.listDir({ path: parent });
-          return entries.some(e => e.name === name);
+          // Windows 文件系统大小写不敏感，_pathKey 是项目统一的路径比较口径
+          const key = this._pathKey(name);
+          return entries.some(e => this._pathKey(e.name) === key);
         } catch { return false; }
+      },
+      // 新建/另存用的唯一路径：a.md → a (1).md；输入已带 (n) 时从 n+1 续，
+      // 避免 a (1).md 已存在时生成 a (1) (1).md。只处理「目标已存在」，
+      // 正常保存已有文件不经过这里（否则每次 Ctrl+S 都会改名）。
+      async uniqueFilePath(path, { max = 100 } = {}) {
+        if (!path || !(await this.pathExists(path))) return path;
+        const name = this.baseName(path);
+        const parent = this.parentPath(path);
+        const dot = name.lastIndexOf('.');
+        const base = dot > 0 ? name.slice(0, dot) : name;
+        const ext = dot > 0 ? name.slice(dot) : '';
+        const numbered = base.match(/ \((\d+)\)$/);
+        const stem = numbered ? base.slice(0, -numbered[0].length) : base;
+        const from = numbered ? Number(numbered[1]) + 1 : 1;
+        for (let i = from; i < from + max; i++) {
+          const candidate = this.joinPath(parent, `${stem} (${i})${ext}`);
+          if (!(await this.pathExists(candidate))) return candidate;
+        }
+        return path;
+      },
+      // 新建语义的写盘：前端先算唯一路径，后端再用 create_new 原子防覆盖。
+      // 仅对 ALREADY_EXISTS 重试（多窗口并发时另一窗口抢先创建），次数有上限。
+      async writeNewFileSafe(path, content) {
+        if (!path) return path;
+        let target = await this.uniqueFilePath(path);
+        for (let attempt = 0; attempt < 5; attempt++) {
+          try {
+            await TauriApi.writeFile({ path: target, content, createNew: true });
+            return target;
+          } catch (e) {
+            const msg = String((e && e.message) || e || '');
+            if (!/ALREADY_EXISTS/i.test(msg)) throw e;
+            // 后端报已存在但本地目录列表可能是旧的：强制在现有序号上 +1，
+            // 避免反复用同一个已被占用的路径重试。
+            const name = this.baseName(target);
+            const dot = name.lastIndexOf('.');
+            const base = dot > 0 ? name.slice(0, dot) : name;
+            const ext = dot > 0 ? name.slice(dot) : '';
+            const numbered = base.match(/ \((\d+)\)$/);
+            const stem = numbered ? base.slice(0, -numbered[0].length) : base;
+            const next = numbered ? Number(numbered[1]) + 1 : 1;
+            target = await this.uniqueFilePath(this.joinPath(this.parentPath(target), `${stem} (${next})${ext}`));
+          }
+        }
+        throw new Error('ALREADY_EXISTS_RETRY_LIMIT');
+      },
+      // 新建落盘后的统一打开动作：先等文件树重建完再高亮，避免高亮被 renderFolderTree 清空。
+      // 强制 edit 但不把这次切换写进 md 视图记忆（记忆只应由用户主动切换产生）。
+      async finishNewFileOpen() {
+        if (this.workspaceFolder) await this.renderFolderTree();
+        const remembered = this._sessionMdViewMode;
+        this.setViewMode('edit');
+        this._sessionMdViewMode = remembered;
+        this.highlightTreeActiveFile();
+        this.updateTabBar();
+        this.saveSession();
+        if (this.cm && typeof this.cm.focus === 'function') this.cm.focus();
       },
       async fileTreeNewFile() {
         const dir = this._fileTreeTargetDir();
@@ -686,13 +885,19 @@
         if (!name.includes('.')) name += '.md';
         const err = this.validateFileName(name);
         if (err) { this.showToast(err, 'danger'); return; }
-        const newPath = this.joinPath(dir, name);
-        if (await this.pathExists(newPath)) { this.showToast(this.t('nameExists'), 'danger'); return; }
+        const requestedPath = this.joinPath(dir, name);
         try {
-          await TauriApi.writeFile({ path: newPath, content: '' });
+          const finalPath = await this.writeNewFileSafe(requestedPath, '');
+          const finalName = this.baseName(finalPath);
           this.expandedFolders.add(dir);
-          this.renderFolderTree();
-          this.setStatus(this.t('fileNewFile') + ': ' + name);
+          const kind = (window.FileTypes && window.FileTypes.classifyFile)
+            ? window.FileTypes.classifyFile(finalPath) : 'markdown';
+          await this.addTab(finalName, '', finalPath, kind);
+          await this.finishNewFileOpen();
+          if (finalPath !== requestedPath) {
+            this.showToast(this.t('nameAutoRenamed', { name: finalName }), 'info');
+          }
+          this.setStatus(this.t('fileNewFile') + ': ' + finalName);
         } catch (e) {
           this.showToast(this.t('fileCreateFailed') + ': ' + e, 'danger');
         }
@@ -1484,26 +1689,41 @@
       async saveFile() {
         if (!this.activeTab) return;
         try {
-          let path = this.activeTab.filePath;
+          const tab = this.activeTab;
+          const wasUntitled = !tab.filePath;
+          let path = tab.filePath;
+          let renamed = false;
           if (!path) {
-            path = await dialogSave({
+            const picked = await dialogSave({
               filters: [
                 { name: 'Markdown', extensions: ['md'] },
                 { name: this.t('allFiles'), extensions: ['*'] }
               ]
             });
-            if (!path) return;
+            if (!picked) return;
+            // 未命名标签首次保存 = 新建语义：遇同名自动追加序号 + 后端原子防覆盖
+            path = await this.writeNewFileSafe(picked, tab.content);
+            renamed = path !== picked;
+          } else {
+            // 已有路径的正常保存绝不改名，否则每次 Ctrl+S 都会产生 xxx (1).md
+            await TauriApi.writeFile({ path, content: tab.content });
           }
-  
-          await TauriApi.writeFile({ path, content: this.activeTab.content });
-          if (!this.activeTab.filePath) {
-            this.activeTab.filePath = path;
-            this.activeTab.name = path.split(/[/\\]/).pop();
+          tab.filePath = path;
+          tab.name = this.baseName(path);
+          tab.savedContent = tab.content;
+          if (window.FileTypes && window.FileTypes.classifyFile) tab.kind = window.FileTypes.classifyFile(path);
+          if (renamed) {
+            this.updateTabBar();
+            this.syncViewModeToTab();
+            this._applyCodeMode((window.FileTypes && window.FileTypes.extOf) ? window.FileTypes.extOf(path) : '');
+            this.showToast(this.t('nameAutoRenamed', { name: tab.name }), 'info');
+          } else {
+            this.updateTabDisplay();
           }
-          this.activeTab.savedContent = this.activeTab.content;
-          this.updateTabDisplay();
-          await this.refreshFileMeta(this.activeTab);
-          this.setStatus(`${this.t('saved')}: ${this.activeTab.filePath}`);
+          await this.refreshFileMeta(tab);
+          // Ctrl+N 的未命名标签拿到路径后自动打开到编辑区并聚焦
+          if (wasUntitled) await this.finishNewFileOpen();
+          else this.setStatus(`${this.t('saved')}: ${path}`);
           this.saveSession();
         } catch (error) {
           this.setStatus(`${this.t('saveFailed')}: ${error}`);
@@ -1512,21 +1732,26 @@
       async saveAsFile() {
         if (!this.activeTab) return;
         try {
-          const path = await dialogSave({
-            defaultPath: this.activeTab.filePath || `${this.activeTab.name}`,
+          const tab = this.activeTab;
+          const picked = await dialogSave({
+            defaultPath: tab.filePath || `${tab.name}`,
             filters: [
               { name: 'Markdown', extensions: ['md'] },
               { name: this.t('allFiles'), extensions: ['*'] }
             ]
           });
-          if (!path) return;
-  
-          await TauriApi.writeFile({ path, content: this.activeTab.content });
-          this.activeTab.filePath = path;
-          this.activeTab.name = path.split(/[/\\]/).pop();
-          this.activeTab.savedContent = this.activeTab.content;
+          if (!picked) return;
+          const path = await this.writeNewFileSafe(picked, tab.content);
+
+          tab.filePath = path;
+          tab.name = this.baseName(path);
+          tab.savedContent = tab.content;
+          if (window.FileTypes && window.FileTypes.classifyFile) tab.kind = window.FileTypes.classifyFile(path);
           this.updateTabBar();
-          await this.refreshFileMeta(this.activeTab);
+          this.syncViewModeToTab();
+          this._applyCodeMode((window.FileTypes && window.FileTypes.extOf) ? window.FileTypes.extOf(path) : '');
+          await this.refreshFileMeta(tab);
+          if (path !== picked) this.showToast(this.t('nameAutoRenamed', { name: tab.name }), 'info');
           this.setStatus(`${this.t('savedAs')}: ${path}`);
           this.saveSession();
         } catch (error) {
