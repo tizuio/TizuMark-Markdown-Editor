@@ -1096,6 +1096,41 @@ body {
   font-family: var(--font-mono, monospace);
 }
 
+/* 带第二行说明的命令项（数学公式：提示输入 \ 唤起 KaTeX 命令补全）：
+   仅 has-desc 项换行，desc 独占整行；无 desc 项仍是 label + hint 单行 flex */
+.slash-item.has-desc {
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.slash-desc {
+  flex: 0 0 100%;
+  width: 100%;
+  margin-top: 3px;
+  font-size: calc(var(--ui-font-size) * 0.7692);
+  color: var(--text-secondary);
+  opacity: 0.75;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+/* 结构插入下拉 / 右键子菜单的「数学公式」第二行说明：与 slash-desc 同款对齐 */
+.dropdown-item.has-desc,
+.context-menu-item.has-desc {
+  flex-wrap: wrap;
+  align-items: baseline;
+  white-space: normal;
+}
+.menu-desc {
+  flex: 0 0 100%;
+  width: 100%;
+  margin-top: 3px;
+  font-size: calc(var(--ui-font-size) * 0.7692);
+  color: var(--text-secondary);
+  opacity: 0.75;
+  white-space: normal;
+  line-height: 1.35;
+}
+
 /* 面板底部「管理命令排序」入口 */
 .slash-footer {
   margin-top: 4px;

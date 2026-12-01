@@ -592,6 +592,15 @@ window.addEventListener('DOMContentLoaded', async () => {
     await TauriApi.onEvent('close-requested', async () => {
       await window.editor.handleAppClose();
     });
+    // 登记本窗口已接管关闭：Rust 仅对已登记窗口 prevent_close 并等前端保存询问。
+    // 页面加载失败（dev-server 断连等）时这段 JS 根本不执行 → 未登记 → Rust 放行原生
+    // 关闭，避免错误页窗口永久关不掉。失败不阻塞启动（浏览器降级环境无 Tauri 运行时）。
+    try {
+      const own = TauriApi.currentWindow();
+      if (own && own.label) {
+        Promise.resolve(TauriApi.markCloseReady({ label: own.label })).catch(() => {});
+      }
+    } catch (_) { /* 非 Tauri 环境：无 CloseRequested 流程，无需登记 */ }
 
     // 托盘菜单「退出」：Rust 定向发 app-quit-requested 给主窗口，强制走退出路径的协调
     // （close-requested 会尊重 closeAction 设置——可能=最小化，与「退出」语义矛盾）。

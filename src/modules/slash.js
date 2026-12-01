@@ -34,7 +34,8 @@
           // 中频：结构化文档
           { action: 'insert-hr', label: '水平线', hint: '---', keywords: ['hr', 'line', 'shuipingxian', 'fenge'] },
           { action: 'insert-toc', label: '目录 [TOC]', hint: '[TOC]', keywords: ['toc', 'contents', 'mulu'] },
-          { action: 'insert-math-block', label: '数学公式', hint: '$$', keywords: ['math', 'formula', 'gongshi', 'tex', 'latex'] },
+          // desc：apanel 第二行小字说明（输入 \ 可唤起 KaTeX 命令补全，让用户知道这个隐藏功能）
+          { action: 'insert-math-block', label: '数学公式', hint: '$$', desc: '输入 \\ 可唤起 KaTeX 命令补全', keywords: ['math', 'formula', 'gongshi', 'tex', 'latex', 'katex', '补全', 'bq'] },
           { action: 'insert-mermaid', label: 'Mermaid 图表', hint: '```mermaid', keywords: ['mermaid', 'flow', 'liucheng', 'tu', 'chart'] },
           { action: 'insert-callout-note', label: 'Note 提示', hint: '> [!NOTE]', keywords: ['note', 'callout', 'tishi', 'prompt'] },
           { action: 'insert-callout-tip', label: 'Tip 建议', hint: '> [!TIP]', keywords: ['tip', 'callout', 'jianyi', 'suggestion'] },
@@ -143,7 +144,7 @@
         panel.innerHTML = '';
         filtered.forEach((c, i) => {
           const item = document.createElement('div');
-          item.className = 'slash-item' + (i === this._slashSel ? ' selected' : '');
+          item.className = 'slash-item' + (c.desc ? ' has-desc' : '') + (i === this._slashSel ? ' selected' : '');
           item.dataset.idx = String(i);
   
           const label = document.createElement('span');
@@ -157,7 +158,16 @@
             hintEl.textContent = c.hint;
             item.appendChild(hintEl);
           }
-  
+
+          // 第二行说明（如「数学公式」提示输入 \ 可唤起 KaTeX 命令补全）。
+          // 用块级 div 换行，避免影响无 desc 项的单行 flex 布局。
+          if (c.desc) {
+            const descEl = document.createElement('div');
+            descEl.className = 'slash-desc';
+            descEl.textContent = c.desc;
+            item.appendChild(descEl);
+          }
+
           // mousedown + preventDefault：避免编辑器失焦导致面板/光标错乱
           item.addEventListener('mousedown', (ev) => {
             ev.preventDefault();
