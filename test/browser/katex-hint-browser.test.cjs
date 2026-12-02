@@ -87,6 +87,11 @@ function assert(name, cond, detail) {
     });
     bump(assert('源码模式输入 \\ 弹出候选', !!popup && popup.h > 0,
       popup ? `候选数≈${(popup.text.match(/\\/g) || []).length}, z=${popup.z}` : '无弹层'));
+    const firstHint = await page.evaluate(() => {
+      const el = document.querySelector('.CodeMirror-hints .CodeMirror-hint');
+      return el ? el.textContent : '';
+    });
+    bump(assert('首项是高频命令 \\frac', firstHint.trim() === '\\frac', firstHint));
 
     await page.keyboard.type('frac');
     await new Promise(r => setTimeout(r, 400));
@@ -109,6 +114,37 @@ function assert(name, cond, detail) {
     await new Promise(r => setTimeout(r, 200));
     const tabCursor = await page.evaluate(() => window.editor.cm.getCursor());
     bump(assert('Tab 跳到第二个占位符', tabCursor.ch === 8, JSON.stringify(tabCursor)));
+
+    // 无占位符的简单命令（\alpha）：回车选中后菜单必须消失。
+    // 曾因插入后光标仍停在合法命令前缀上，被 cursorActivity 立刻重弹，表现为「回车关不掉菜单」。
+    await page.evaluate(() => {
+      const cm = window.editor.cm;
+      cm.setValue(''); cm.setCursor({ line: 0, ch: 0 }); cm.focus();
+    });
+    await new Promise(r => setTimeout(r, 200));
+    await page.keyboard.type(String.fromCharCode(92) + 'alpha');
+    await new Promise(r => setTimeout(r, 500));
+    const simpleBefore = await page.evaluate(() => !!document.querySelector('.CodeMirror-hints'));
+    await page.keyboard.press('Enter');
+    await new Promise(r => setTimeout(r, 400));
+    const simpleAfter = await page.evaluate(() => ({
+      popup: !!document.querySelector('.CodeMirror-hints'),
+      value: window.editor.cm.getValue(),
+    }));
+    bump(assert('无占位符命令回车选中后菜单消失',
+      simpleBefore && !simpleAfter.popup && simpleAfter.value === '\\alpha',
+      `弹层前=${simpleBefore}, ${JSON.stringify(simpleAfter)}`));
+
+    // 抑制标记不能卡死：重新输入 \ 仍应弹补全
+    await page.evaluate(() => {
+      const cm = window.editor.cm;
+      cm.setValue(''); cm.setCursor({ line: 0, ch: 0 }); cm.focus();
+    });
+    await new Promise(r => setTimeout(r, 200));
+    await page.keyboard.type(String.fromCharCode(92));
+    await new Promise(r => setTimeout(r, 500));
+    const resumed = await page.evaluate(() => !!document.querySelector('.CodeMirror-hints'));
+    bump(assert('补全后重新输入仍可弹补全', resumed, `popup=${resumed}`));
 
     // WYSIWYG：活动块（裸源码区）里也应能触发；遮罩块内不触发由 jsdom 用例覆盖
     await page.evaluate(async () => {

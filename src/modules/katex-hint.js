@@ -985,7 +985,9 @@
   "\\xtwoheadrightarrow",
   "\\yen",
   "\\zeta",
-  "\\~"
+  "\\~",
+  // SNIPPETS 已收录但 vendor 抽取时遗漏的常用命令；菜单顺序由下方 POPULAR/RANK 接管
+  "\\mathbf", "\\mathrm", "\\overline", "\\underline", "\\displaystyle"
   ];
   const SNIPPETS = {
     '\\frac': '\\frac{#1}{#2}', '\\dfrac': '\\dfrac{#1}{#2}', '\\tfrac': '\\tfrac{#1}{#2}',
@@ -998,9 +1000,151 @@
     '\\left': '\\left{#1}', '\\right': '\\right{#1}', '\\operatorname': '\\operatorname{#1}',
     '\\sum': '\\sum_{#1}^{#2}', '\\prod': '\\prod_{#1}^{#2}', '\\int': '\\int_{#1}^{#2}',
     '\\lim': '\\lim_{#1}', '\\max': '\\max_{#1}', '\\min': '\\min_{#1}',
+    // 必带参数命令：词表从 KaTeX 抽取含裸用报错项（如 \Bbb / \Biggl），
+    // 这里预置带占位形态，全部经 KaTeX 0.17 实际渲染验证（Tab 顺序跳占位）。
+    '\\Bbb': '\\mathbb{#1}',
+    '\\mathfrak': '\\mathfrak{#1}',
+    '\\mathscr': '\\mathscr{#1}',
+    '\\mathsf': '\\mathsf{#1}',
+    '\\mathtt': '\\mathtt{#1}',
+    '\\mathit': '\\mathit{#1}',
+    '\\mathnormal': '\\mathnormal{#1}',
+    '\\mathsfit': '\\mathsfit{#1}',
+    '\\bm': '\\bm{#1}',
+    '\\pmb': '\\pmb{#1}',
+    '\\bold': '\\bold{#1}',
+    '\\textnormal': '\\textnormal{#1}',
+    '\\textrm': '\\textrm{#1}',
+    '\\textbf': '\\textbf{#1}',
+    '\\textit': '\\textit{#1}',
+    '\\textsf': '\\textsf{#1}',
+    '\\texttt': '\\texttt{#1}',
+    '\\textmd': '\\textmd{#1}',
+    '\\textup': '\\textup{#1}',
+    '\\acute': '\\acute{#1}',
+    '\\breve': '\\breve{#1}',
+    '\\check': '\\check{#1}',
+    '\\ddot': '\\ddot{#1}',
+    '\\dddot': '\\dddot{#1}',
+    '\\ddddot': '\\ddddot{#1}',
+    '\\grave': '\\grave{#1}',
+    '\\mathring': '\\mathring{#1}',
+    '\\underbar': '\\underbar{#1}',
+    '\\widecheck': '\\widecheck{#1}',
+    '\\utilde': '\\utilde{#1}',
+    '\\c': '\\c{#1}',
+    '\\H': '\\H{#1}',
+    '\\r': '\\r{#1}',
+    '\\u': '\\u{#1}',
+    '\\v': '\\v{#1}',
+    '\\overbrace': '\\overbrace{#1}',
+    '\\underbrace': '\\underbrace{#1}',
+    '\\overleftarrow': '\\overleftarrow{#1}',
+    '\\overrightarrow': '\\overrightarrow{#1}',
+    '\\overleftrightarrow': '\\overleftrightarrow{#1}',
+    '\\underleftarrow': '\\underleftarrow{#1}',
+    '\\underrightarrow': '\\underrightarrow{#1}',
+    '\\underleftrightarrow': '\\underleftrightarrow{#1}',
+    '\\overlinesegment': '\\overlinesegment{#1}',
+    '\\underlinesegment': '\\underlinesegment{#1}',
+    '\\overbracket': '\\overbracket{#1}',
+    '\\underbracket': '\\underbracket{#1}',
+    '\\overgroup': '\\overgroup{#1}',
+    '\\undergroup': '\\undergroup{#1}',
+    '\\widehat': '\\widehat{#1}',
+    '\\widetilde': '\\widetilde{#1}',
+    '\\boxed': '\\boxed{#1}',
+    '\\fbox': '\\fbox{#1}',
+    '\\bcancel': '\\bcancel{#1}',
+    '\\xcancel': '\\xcancel{#1}',
+    '\\cancel': '\\cancel{#1}',
+    '\\sout': '\\sout{#1}',
+    '\\overparen': '\\overparen{#1}',
+    '\\underparen': '\\underparen{#1}',
+    '\\overset': '\\overset{#1}{#2}',
+    '\\underset': '\\underset{#1}{#2}',
+    '\\stackrel': '\\stackrel{#1}{#2}',
+    '\\big': '\\big({#1}\\big)',
+    '\\Big': '\\Big({#1}\\Big)',
+    '\\bigg': '\\bigg({#1}\\bigg)',
+    '\\Bigg': '\\Bigg({#1}\\Bigg)',
+    '\\bigl': '\\bigl({#1}\\bigr)',
+    '\\Bigl': '\\Bigl({#1}\\Bigr)',
+    '\\bigm': '\\bigm({#1}\\bigm)',
+    '\\Bigm': '\\Bigm({#1}\\Bigm)',
+    '\\biggl': '\\biggl({#1}\\biggr)',
+    '\\Biggl': '\\Biggl({#1}\\Biggr)',
+    '\\biggm': '\\biggm({#1}\\biggm)',
+    '\\Biggm': '\\Biggm({#1}\\Biggm)',
+    '\\xrightarrow': '\\xrightarrow{#1}',
+    '\\xleftarrow': '\\xleftarrow{#1}',
+    '\\xLeftarrow': '\\xLeftarrow{#1}',
+    '\\xLeftrightarrow': '\\xLeftrightarrow{#1}',
+    '\\xRightarrow': '\\xRightarrow{#1}',
+    '\\xhookleftarrow': '\\xhookleftarrow{#1}',
+    '\\xhookrightarrow': '\\xhookrightarrow{#1}',
+    '\\xmapsto': '\\xmapsto{#1}',
+    '\\xlongequal': '\\xlongequal{#1}',
+    '\\xtofrom': '\\xtofrom{#1}',
+    '\\xleftrightarrow': '\\xleftrightarrow{#1}',
+    '\\xrightleftharpoons': '\\xrightleftharpoons{#1}',
+    '\\xleftrightharpoons': '\\xleftrightharpoons{#1}',
+    '\\xrightleftarrows': '\\xrightleftarrows{#1}',
+    '\\xleftequilibrium': '\\xleftequilibrium{#1}',
+    '\\xrightequilibrium': '\\xrightequilibrium{#1}',
+    '\\xtwoheadleftarrow': '\\xtwoheadleftarrow{#1}',
+    '\\xtwoheadrightarrow': '\\xtwoheadrightarrow{#1}',
+    '\\xrightharpoondown': '\\xrightharpoondown{#1}',
+    '\\xrightharpoonup': '\\xrightharpoonup{#1}',
+    '\\xleftharpoondown': '\\xleftharpoondown{#1}',
+    '\\xleftharpoonup': '\\xleftharpoonup{#1}',
+    '\\operatornamewithlimits': '\\operatornamewithlimits{#1}',
+    '\\substack': '\\substack{#1}',
+    '\\color': '\\color{#1}',
   };
-  const ENVIRONMENTS = ['matrix', 'pmatrix', 'bmatrix', 'Bmatrix', 'vmatrix', 'Vmatrix',
-    'smallmatrix', 'array', 'cases', 'aligned', 'align', 'alignat', 'gather', 'split'];
+  // 常用环境排前面（matrix/pmatrix/bmatrix/cases/aligned 是写公式时最先想到的）
+  const ENVIRONMENTS = ['matrix', 'pmatrix', 'bmatrix', 'cases', 'aligned', 'array',
+    'vmatrix', 'Bmatrix', 'Vmatrix', 'smallmatrix', 'align', 'alignat', 'gather', 'split'];
+
+  // 高频优先表：分类骨架取自 KaTeX 官方文档 supported.html 的 logical groups，
+  // 组内顺序参考 LaTeX Workshop commands.json 的 \text → \sqrt → \frac → \bar → \alpha。
+  // 不按全局字母序（那样 \AA/\Alpha/\Bbb 会霸占首屏），未列入的命令仍按字母序补齐。
+  const POPULAR = [
+    // 结构：写公式最先想到
+    '\\frac', '\\sqrt', '\\text', '\\boxed', '\\binom', '\\overline', '\\underline',
+    '\\left', '\\right', '\\displaystyle',
+    // 大运算符
+    '\\sum', '\\int', '\\prod', '\\lim', '\\iint', '\\oint', '\\max', '\\min',
+    // 希腊字母：小写按字母序，大写常用项紧随
+    '\\alpha', '\\beta', '\\gamma', '\\delta', '\\epsilon', '\\theta', '\\lambda',
+    '\\mu', '\\pi', '\\rho', '\\sigma', '\\tau', '\\phi', '\\omega',
+    '\\Gamma', '\\Delta', '\\Lambda', '\\Omega',
+    // 关系
+    '\\neq', '\\leq', '\\geq', '\\approx', '\\equiv', '\\propto',
+    '\\in', '\\notin', '\\subset', '\\subseteq',
+    // 箭头
+    '\\to', '\\rightarrow', '\\leftarrow', '\\Rightarrow', '\\Leftarrow',
+    '\\Leftrightarrow', '\\iff', '\\implies', '\\mapsto',
+    // 函数
+    '\\sin', '\\cos', '\\tan', '\\ln', '\\log', '\\exp', '\\gcd',
+    // 重音 / 修饰 / 常用符号
+    '\\hat', '\\bar', '\\vec', '\\tilde', '\\dot', '\\ddot',
+    '\\infty', '\\partial', '\\nabla', '\\times', '\\cdot', '\\pm',
+    // 字体 / 定界符
+    '\\mathbb', '\\mathcal', '\\mathbf', '\\mathrm', '\\mathfrak', '\\boldsymbol',
+    '\\langle', '\\rangle',
+  ];
+  const NAME_SET = new Set(NAMES);
+  const POPULAR_NAMES = [];
+  POPULAR.forEach(n => { if (NAME_SET.has(n) && POPULAR_NAMES.indexOf(n) < 0) POPULAR_NAMES.push(n); });
+  const RANK = new Map(POPULAR_NAMES.map((n, i) => [n, i]));
+  const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const byRank = (a, b) => {
+    const ra = RANK.has(a) ? RANK.get(a) : RANK.size;
+    const rb = RANK.has(b) ? RANK.get(b) : RANK.size;
+    return ra === rb ? byText(a, b) : ra - rb;
+  };
+  const BARE_LIMIT = 72; // 刚敲 \ 时的候选上限（含常用环境），其余靠继续输入前缀收窄
 
   // 只在这些位置补全：Markdown 源码 / WYSIWYG 的撤罩 raw 区；txt / 图片 / 围栏 /
   // 行内代码 / WYSIWYG 遮罩块内一律不弹（txt 是纯文本，不能出现 LaTeX 候选）。
@@ -1052,11 +1196,15 @@
     const mk = (n) => ({ text: n, displayText: n, hint: applyCompletion });
     let list;
     if (typed.length > 1) {
-      list = NAMES.filter(n => n.toLowerCase().startsWith(typed)).map(mk).concat(envs.map(mk));
+      // 前缀过滤后高频项优先：\f → \frac（不再被 \flat 淹没），\a → \alpha
+      list = NAMES.filter(n => n.toLowerCase().startsWith(typed)).sort(byRank)
+        .concat(envs).map(mk);
     } else {
-      // 刚敲 \ 时只给常用前缀 + 环境，避免一次塞近千个 <li>
-      list = NAMES.filter(n => /^\\[a-f]/i.test(n)).slice(0, 60).map(mk).concat(
-        ['\\frac{#1}{#2}', '\\sqrt{#1}', '\\sum_{#1}^{#2}', '\\text{#1}'].map(mk), envs.slice(0, 4).map(mk));
+      // 刚敲 \：高频表按分组顺序置顶，其余按字母序补齐，常用环境放末尾。
+      const head = POPULAR_NAMES.slice(0, BARE_LIMIT);
+      const tail = NAMES.filter(n => head.indexOf(n) < 0).sort(byText)
+        .slice(0, BARE_LIMIT - head.length);
+      list = head.concat(tail, envs.slice(0, 4)).map(mk);
     }
     if (!list.length) return null;
     return { list: list.slice(0, 120), from: s.from, to: s.to };
@@ -1096,6 +1244,15 @@
     });
 
     cm.on('cursorActivity', function () {
+      // 刚补全插入后光标停在命令末尾（如 \AA），命令前缀仍合法；此时 show-hint
+      // 已经 close，若不抑制会被本钩子立刻重弹菜单（表现为「回车关不掉菜单」）。
+      // 光标一旦移走（用户主动移动或继续输入）即恢复正常触发。
+      const just = cm._tmKatexJustPicked;
+      if (just) {
+        const cur = cm.getCursor();
+        if (cur.line === just.line && cur.ch === just.ch) return;
+        cm._tmKatexJustPicked = null;
+      }
       if (!contextOK(cm, editor)) return;
       if (!slashAt(cm)) return;
       // 弹层已开着时交给 show-hint 自己的 cursorActivity 更新，不要重复 showHint
@@ -1123,7 +1280,7 @@
   }
 
   const api = {
-    NAMES, SNIPPETS, ENVIRONMENTS,
+    NAMES, SNIPPETS, ENVIRONMENTS, POPULAR_NAMES,
     contextOK, slashAt, hint, expand, install,
     // 测试可直接调用：模拟一次候选插入（含 Tab 占位）
     applyCompletion,
@@ -1141,6 +1298,8 @@
       };
       cm2.setCursor(cm2._tmKatexSnippet.stops[0]);
     }
+    // 记录插入后的光标位置，供 cursorActivity 抑制这一次的重弹
+    cm2._tmKatexJustPicked = cm2.getCursor();
   }
   window.TMKatexHint = api;
 })();
