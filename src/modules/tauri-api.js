@@ -23,7 +23,7 @@
     'watch_folder', 'stop_watch', 'search_in_files', 'generate_toc',
     // 多窗口撕离（tab-tearoff-window）：枚举分离编辑器窗口 label（退出协调用）
     'list_editor_windows',
-    'get_cli_args', 'quit_app', 'open_devtools', 'set_window_behavior',
+    'get_cli_args', 'quit_app', 'mark_close_ready', 'open_devtools', 'set_window_behavior',
     'set_close_to_tray_shortcut',
     'reveal_in_folder',
     // 文件树右键操作（合并自 PR #36）：重命名 / 删除 / 复制 / 移动

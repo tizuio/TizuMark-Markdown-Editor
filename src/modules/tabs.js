@@ -115,10 +115,9 @@
           tab.savedContent = content;
           await this.refreshFileMeta(tab);
         } catch (e) {
-          // 懒加载失败（文件被删/锁定/无权限）：标记错误并提示，避免静默空白
+          // 懒加载失败（文件被删/锁定/无权限）：标记错误并提示，但不能把 savedContent 置空——
+          // 否则用户后续按 Ctrl+S 会用空内容覆盖磁盘上的原文件
           tab._loadError = true;
-          tab.content = '';
-          tab.savedContent = '';
           this.reportError(e.code || 'E_IO', { context: { path: tab.filePath }, error: e, params: e.params, detail: e.detail });
         }
         tab._loaded = true;
@@ -235,17 +234,19 @@
             if (savedIndex === -1) return;
             try {
               if (!tab.filePath) {
-                const path = await dialogSave({
+                const picked = await dialogSave({
                   filters: [
                     { name: 'Markdown', extensions: ['md'] },
                     { name: this.t('allFiles'), extensions: ['*'] }
                   ]
                 });
-                if (!path) return;
-                tab.filePath = path;
-                tab.name = path.split(/[/\\]/).pop();
+                if (!picked) return;
+                // 关闭时首次保存同样按新建语义防覆盖（与 Ctrl+S / 另存为口径一致）
+                tab.filePath = await this.writeNewFileSafe(picked, tab.content);
+                tab.name = this.baseName(tab.filePath);
+              } else {
+                await TauriApi.writeFile({ path: tab.filePath, content: tab.content });
               }
-              await TauriApi.writeFile({ path: tab.filePath, content: tab.content });
               tab.savedContent = tab.content;
               await this.refreshFileMeta(tab);
               this.setStatus(`${this.t('saved')}: ${tab.filePath}`);
