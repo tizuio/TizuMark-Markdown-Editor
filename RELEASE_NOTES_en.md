@@ -1,43 +1,42 @@
-> [!IMPORTANT]
-> **⚠️ v1.2.5 / v1.2.6 users: these two versions CANNOT update in-app (updater defect). Please download and reinstall this version manually.**
->
-> After installing v1.2.7, in-app updates work normally again — no more manual downloads needed for future releases.
->
-> - Gitee release page: https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/tag/v1.2.7
-> - GitHub release page: https://github.com/tizuio/TizuMark-Markdown-Editor/releases/tag/v1.2.7
->
-> **Note**: Install over your existing setup — settings, sessions and documents are all preserved.
-
 ## ⬇️ Download
 
-> **🏆 Recommended for most users:** [⬇ TizuMark_1.2.7_x64-setup.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.7/TizuMark_1.2.7_x64-setup.exe)
+> **🏆 Recommended for most users:** [⬇ TizuMark_1.2.8_x64-setup.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.8/TizuMark_1.2.8_x64-setup.exe)
 >
-> **🛠 Enterprise/bulk deployment:** [⬇ TizuMark_1.2.7_x64_en-US.msi](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.7/TizuMark_1.2.7_x64_en-US.msi)
+> **🛠 Enterprise/bulk deployment:** [⬇ TizuMark_1.2.8_x64_en-US.msi](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.8/TizuMark_1.2.8_x64_en-US.msi)
 >
-> **📦 Portable (no install):** [⬇ TizuMark_1.2.7_x64.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.7/TizuMark_1.2.7_x64.exe)
+> **📦 Portable (no install):** [⬇ TizuMark_1.2.8_x64.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.8/TizuMark_1.2.8_x64.exe)
 
 ### Package Comparison
 
 | Package | Audience | Notes |
 |---------|---------|------|
 | ⭐ **NSIS installer (.exe)** — **Recommended** | Most Windows users | Traditional setup wizard: custom install path, desktop shortcut, file association. |
-| **MSI installer (.msi)** | Enterprise IT admins | Standard Windows Installer: group policy deployment, silent install (`msiexec /i TizuMark_1.2.7_x64_en-US.msi /qn`). |
+| **MSI installer (.msi)** | Enterprise IT admins | Standard Windows Installer: group policy deployment, silent install (`msiexec /i TizuMark_1.2.8_x64_en-US.msi /qn`). |
 | **Portable (.exe)** | Portable-use lovers | Single file, no installation, no registry writes. |
 
 ---
 
-## ✨ v1.2.7 Changelog
+## ✨ v1.2.8 Changelog
 
 ### Added
 
-- (none)
+- KaTeX command completion: type `\` for nearly a thousand commands, with fractions, roots, Greek letters and big operators ranked first; Tab steps through argument placeholders, and every completion includes its required arguments.
+- Per-folder sessions: each workspace folder remembers its own tabs and sidebar expansion state.
+- Safe new files: creating a file with an existing name auto-renames it instead of overwriting; a failed disk write no longer loses your edits.
+- New setting: collapse the preview pane by default in source mode.
 
 ### Improved
 
-- (none)
+- Math-heavy documents render faster: formula restoration now uses a single regex pass instead of scanning the whole document once per placeholder.
+- Non-Markdown files in source mode now fill the whole editor with no empty preview pane; plain text gets no syntax highlighting.
+- Completion menu ranked by frequency and category instead of raw alphabet, so common commands appear first.
 
 ### Fixed
 
-- Fixed in-app "Download update" completely broken: the update check found new versions but clicking download failed instantly (the updater disk-cache feature introduced in v1.2.5 read the wrong metadata field name `rawJson`; v1.2.5 and v1.2.6 are both affected).
+- "Open in new window" / "Move to new window" no longer opens a failed-to-load window, and such a window can now be closed.
+- New-file overwrite protection now works in the real app (path check did not understand Rust's directory-listing result).
+- The bottom red error bar caused by harmless ResizeObserver loops can be dismissed again.
+- Live-preview errors, external link jumps, and blank space after splitting the view.
+- Pressing Enter after completing a command without placeholders no longer leaves the menu open.
 
 > Questions? Join QQ group: 1035294939

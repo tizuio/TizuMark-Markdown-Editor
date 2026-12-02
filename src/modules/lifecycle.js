@@ -210,7 +210,7 @@
           }
           if (detached.length > 0) {
             this.saveSession(); // P1-1：合并基底先落盘，再追加分离窗口 tabs
-            const main = this.loadSession() || { version: 2, tabs: [], emptyTabs: false, activeFilePath: null };
+            const main = this.loadSession() || { version: 3, tabs: [], emptyTabs: false, activeFilePath: null, folderSessions: {} };
             const merged = TMMultiWindow.mergeDetachedSessions(main, detached);
             if (merged.tabs.length > 0) {
               localStorage.setItem('tizumark-session', JSON.stringify(merged));

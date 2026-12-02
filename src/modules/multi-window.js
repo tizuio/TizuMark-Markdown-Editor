@@ -202,6 +202,23 @@
       }
     }
     m.tabs = tabs;
+    // v3：当前文件夹的标签也存在 folderSessions 里，同步合并，
+    // 否则分离窗口退出后切走再切回会丢掉这些文件
+    if (m.workspaceFolder && m.folderSessions && typeof m.folderSessions === 'object') {
+      const key = String(m.workspaceFolder).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+      const snap = m.folderSessions[key];
+      if (snap) {
+        const seen2 = {};
+        const ftabs = Array.isArray(snap.tabs) ? snap.tabs.slice() : [];
+        for (const t of ftabs) seen2[t && t.filePath] = true;
+        for (const t of tabs) {
+          if (!t || !t.filePath || seen2[t.filePath]) continue;
+          seen2[t.filePath] = true;
+          ftabs.push(t);
+        }
+        snap.tabs = ftabs;
+      }
+    }
     return m;
   }
 

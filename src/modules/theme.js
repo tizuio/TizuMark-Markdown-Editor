@@ -482,6 +482,12 @@
         if (this.activeTab && this.activeTab.filePath && window.FileTypes && window.FileTypes.classifyFile) {
           activeTabKind = window.FileTypes.classifyFile(this.activeTab.filePath);
         }
+        // 非 Markdown 明文：编辑器占满整行，无预览栏、无分屏控制钮，只支持编辑。
+        // 必须在 applyPreviewPaneWidth 之前挂类：守卫见到 text-only 才跳过内联 flex/width，
+        // 否则会写入 65:35 分屏比例，内联样式压过 CSS 的 flex:1，右侧留下大片空白。
+        if (activeTabKind === 'text') {
+          container.classList.add('text-only');
+        }
         if (this.viewMode !== 'preview' && this.viewMode !== 'wysiwyg'
             && activeTabKind === 'markdown' && this.settings.previewCollapsedByDefault) {
           container.classList.add('preview-collapsed');
@@ -502,10 +508,7 @@
         btnEdit.style.display = '';
         if (btnWysiwyg) btnWysiwyg.style.display = '';
   
-        if (activeTabKind === 'text') {
-          // 非 Markdown 明文：编辑器占满整行，无预览栏、无分屏控制钮，只支持编辑
-          container.classList.add('text-only');
-        }
+        // text-only 已在 applyPreviewPaneWidth 之前挂好（见上方 kind 计算处），此处不再重复
 
         // 分屏折叠钮（拖拽条内 #btn-fold-editor / #btn-fold-preview）：
         // 可见性/停靠由容器状态类驱动 CSS，这里只按「方向 × 折叠态」同步图标与文案。

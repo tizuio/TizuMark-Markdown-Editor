@@ -229,11 +229,12 @@ function dirAwareInvoke(extra = {}) {
 test('tauri: drag-drop 拖入目录加载为工作区且不新增标签', async () => {
   const { w, ed, listeners } = await makeEnv(dirAwareInvoke());
   try {
-    const before = ed.tabs.length;
     await fire(listeners, 'tauri://drag-drop', { paths: ['C:/t/dir-ws'] });
     await delay(50);
     assert.strictEqual(ed.workspaceFolder, 'C:/t/dir-ws', '目录应设为工作区');
-    assert.strictEqual(ed.tabs.length, before, '目录不应新增标签');
+    // 按文件夹保存会话（需求 #4）：切换工作区时视图上关闭旧文件夹的标签，
+    // 快照留在 folderSessions，切回原文件夹自动恢复。
+    assert.strictEqual(ed.tabs.length, 0, '切换工作区应关闭旧文件夹标签，不应新增标签');
   } finally { cleanup(w); }
 });
 

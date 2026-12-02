@@ -224,7 +224,9 @@ test('fileops-extra: ensureTabLoaded 懒加载与失败兜底', async () => {
     const bad = { filePath: 'C:/t/x.md', content: '?', savedContent: '?' };
     await ed.ensureTabLoaded(bad);
     assert.strictEqual(bad._loadError, true, '读取失败应标记 _loadError');
-    assert.strictEqual(bad.content, '', '失败时内容置空避免脏数据');
+    // 失败时不能置空 savedContent：否则用户随后 Ctrl+S 会用空内容覆盖磁盘上的原文件
+    assert.strictEqual(bad.content, '?', '失败时保留已有内容，避免空内容覆盖');
+    assert.strictEqual(bad.savedContent, '?', 'savedContent 不应被置空');
     assert.strictEqual(bad._loaded, true, '失败也应标记已加载避免死循环');
   } finally { cleanup(w); }
 });

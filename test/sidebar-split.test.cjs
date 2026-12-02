@@ -476,6 +476,8 @@ test('sidebar-split: 「上一级」按钮切换到上级目录 + 到根禁用',
     let sidebarCount = 0;
     let renderCount = 0;
     ed.showLoading = () => { loadingCount++; };
+    // 切换文件夹会先处理脏标签（jsdom 初始文档即为脏态），测试里直接放弃
+    ed.showSaveDialog = async () => 'discard';
     ed.showSidebar = () => { sidebarCount++; };
     ed.renderFolderTree = async () => { renderCount++; };
     ed.startFolderWatch = () => {};
