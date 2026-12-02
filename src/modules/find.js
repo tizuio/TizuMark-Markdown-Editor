@@ -744,8 +744,13 @@
         const prevViewMode = this.viewMode;
         if (filePath) {
           await this.openFilePath(filePath);
-          // openFilePath 打开新文件时会切到 preview，这里恢复原视图模式，避免每次跳转改变用户视图
-          if (this.viewMode !== prevViewMode) {
+          // openFilePath 打开新文件时会按类型切模式（text 强制 edit），这里恢复原视图模式避免每次跳转改变用户视图。
+          // 但 text 不能被还原成 preview/wysiwyg：applyViewMode 会同时挂 preview-mode + text-only，
+          // 两条 CSS 各隐藏一个面板 → 两个面板都 display:none（白屏）。明文跳转保持 openFilePath 设的 edit。
+          const targetIsText = this.activeTab && this.activeTab.filePath === filePath
+            && window.FileTypes && window.FileTypes.classifyFile
+            && window.FileTypes.classifyFile(filePath) === 'text';
+          if (!targetIsText && this.viewMode !== prevViewMode) {
             this.viewMode = prevViewMode;
             this.applyViewMode();
           }

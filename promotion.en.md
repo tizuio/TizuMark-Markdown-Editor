@@ -20,7 +20,7 @@ Double-click and it's open — no waiting through a startup animation. Math, flo
 
 Here's what it does. A 30-second scan will tell you if it fits:
 
-- **Zero plugins** — KaTeX math, Mermaid diagrams (with ELK auto-layout), 100+ language syntax highlighting, three kinds of search — all built in. No plugins fighting each other, nothing breaking after an update, and nothing to reconfigure when you switch machines.
+- **Zero plugins** — KaTeX math (type `\` for command completion), Mermaid diagrams (with ELK auto-layout), 100+ language syntax highlighting, three kinds of search — all built in. No plugins fighting each other, nothing breaking after an update, and nothing to reconfigure when you switch machines.
 - **Opens in a double-click, under 10MB** — Rust + Tauri v2, using your system's own WebView instead of bundling an entire Chromium.
 - **Three kinds of search** — `Ctrl+F` find & replace in the current document, `Ctrl+H` cross-file search, `Ctrl+P` file quick-open.
 - **Everything a writer needs** — Typora-style live WYSIWYG preview + horizontal/vertical split, outline navigation, breadcrumbs, folder workspace, multi-tabs (drag to reorder, right-click to rename, tear off into standalone windows), slash commands.
@@ -121,7 +121,7 @@ The file list comes from a single native traversal of the workspace on the Rust 
 
 These are the things you can't avoid when writing technical documents. In VS Code you'd stitch them together with plugins; in TizuMark they're built in — nothing to install:
 
-**KaTeX math** — `$E=mc^2$` inline, `$$\sum_{i=1}^n i^2$$` as a standalone block; matrices and equation systems supported, plus the LaTeX-style `\(...\)` / `\[…\]` delimiters. No LaTeX installation required.
+**KaTeX math** — `$E=mc^2$` inline, `$$\sum_{i=1}^n i^2$$` as a standalone block; matrices and equation systems supported, plus the LaTeX-style `\(...\)` / `\[…\]` delimiters. Type `\` for command completion with common commands first and Tab through placeholders. No LaTeX installation required.
 
 ![KaTeX math rendering](screenshots/06-math.png)
 
@@ -212,7 +212,7 @@ Shortcuts like Ctrl+B for bold, Ctrl+S to save, and Ctrl+\ to toggle views can a
 
 Beyond single files, you can open a whole folder via `File → Open Folder` and browse it in the sidebar file tree, opening files on click. Changes made by external programs refresh automatically; if the file watcher ever drops, reconnect with one click.
 
-The file tree's right-click menu covers full file operations: new, cut, copy, paste, rename, delete — and reveal-in-file-manager in one click. Files and folders can be drag-dropped to move them; the title bar has a one-click "Up One Level"; clicking the "Files" title switches workspace. Tab context menus offer rename, close-others/all, copy path, and reveal in folder.
+The file tree's right-click menu covers full file operations: new, cut, copy, paste, rename, delete — and reveal-in-file-manager in one click. Files and folders can be drag-dropped to move them; the title bar has a one-click "Up One Level"; clicking the "Files" title switches workspace. Creating a file with an existing name auto-renames it instead of overwriting, and each folder remembers its own tabs and sidebar state. Tab context menus offer rename, close-others/all, copy path, and reveal in folder.
 
 ![Folder workspace + sidebar file tree](screenshots/15-workspace.png)
 

@@ -569,6 +569,11 @@
         // WebView2 原生锚定在光标行下方（与浏览器行为一致），不再需要
         // compositionstart 滚动补偿。之前的滚动处理器在视口边缘行上会打断
         // composition（输入不了）+ 触发滚动反馈循环（页面乱滚），已移除。
+
+        // KaTeX 命令补全：输入 \ 时弹候选（txt/图片/代码块/WYSIWYG 遮罩内不弹）
+        if (window.TMKatexHint && typeof window.TMKatexHint.install === 'function') {
+          window.TMKatexHint.install(this);
+        }
       },
       _selectLineRange(cm, fromLine, toLine) {
         const a = Math.min(fromLine, toLine), b = Math.max(fromLine, toLine);

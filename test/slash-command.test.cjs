@@ -231,3 +231,31 @@ test('slash: 面板防溢出——光标贴近屏幕底部时翻转到光标上�
     ed.cm.cursorCoords = origCoords;
   }
 }));
+
+test('slash: 数学公式项带「输入 \\ 唤起 KaTeX 补全」说明（可见性）', async () => withEditor({ captureInitErr: true }, async (w, ed) => {
+  const base = ed._slashBaseCatalog || ed._buildSlashCommands();
+  const math = base.find((c) => c.action === 'insert-math-block');
+  assert.ok(math && typeof math.desc === 'string', '数学公式命令应带 desc 说明');
+  assert.match(math.desc, /KaTeX/, '说明应点名 KaTeX');
+  assert.match(math.desc, /\\/, '说明应提示输入反斜杠');
+
+  ed.cm.setValue('');
+  typeSlash(ed, 0, 0);
+  ed._slashQuery = '数学公式';
+  ed._renderSlashPanel();
+  const panel = w.document.getElementById('slash-panel');
+  const item = panel.querySelector('.slash-item');
+  assert.ok(item, '应渲染出数学公式项');
+  assert.ok(item.classList.contains('has-desc'), '带说明的项应有 has-desc 类');
+  const desc = item.querySelector('.slash-desc');
+  assert.ok(desc, '应渲染第二行说明元素');
+  assert.match(desc.textContent, /KaTeX/, '说明文案应含 KaTeX');
+
+  // 其他项（无 desc）不应被加类，保持单行布局
+  ed._slashQuery = '';
+  ed._renderSlashPanel();
+  const items = w.document.querySelectorAll('#slash-panel .slash-item');
+  const withDesc = Array.from(items).filter((el) => el.classList.contains('has-desc'));
+  assert.strictEqual(withDesc.length, 1, '默认面板中应只有数学公式一项带说明');
+  assert.strictEqual(withDesc[0].querySelector('.slash-label').textContent, '数学公式');
+}));

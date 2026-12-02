@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.2.7-blue" alt="Version">
+  <img src="https://img.shields.io/badge/Version-1.2.8-blue" alt="Version">
   <img src="https://img.shields.io/badge/Windows-7%2B-brightgreen" alt="Windows">
   <img src="https://img.shields.io/badge/macOS-Planned-lightgrey" alt="macOS">
   <img src="https://img.shields.io/badge/Linux-Planned-lightgrey" alt="Linux">
@@ -59,7 +59,7 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 - 🗔 **Multi-window**: Tear a tab off into a standalone editor window by dragging it out, right-clicking "Open in New Window / Move to New Window", or Ctrl+drag; closing and exiting are coordinated across windows and session restore still works.
 - 🧠 **Smart view per file type**: Markdown auto splits preview/edit; plain text & code open in a pure editor (no preview pane); images open read-only — each file gets the right view.
 - 🧭 **Smart outline navigation**: Auto-parses heading hierarchy, one click to any chapter. Never get lost in long docs.
-- 📐 **Built-in KaTeX math**: Inline formulas, display blocks, matrices, equation systems; supports `$…$` / `$$…$$` as well as LaTeX-style `\(…\)` / `\[…\]` delimiters — papers, notes, formulas all handled.
+- 📐 **Built-in KaTeX math**: Inline formulas, display blocks, matrices, equation systems; supports `$…$` / `$$…$$` as well as LaTeX-style `\(…\)` / `\[…\]` delimiters. Type `\` for 983 command completions with common commands (fractions, roots, Greek letters) first and Tab through placeholders — papers, notes, formulas all handled.
 - 📊 **Built-in Mermaid diagrams**: Flowcharts, sequence diagrams, Gantt charts, class diagrams, state diagrams… **draw with code, auto-adapts to light/dark theme**, with ELK auto-layout support.
 - 🖼️ **Paste-to-insert images**: Screenshots or drag-drop, auto-dedup via MD5. Store in `assets/` or inline as Base64. Relative paths resolve identically in preview and export.
 - 📤 **Multi-format export**: Standalone HTML (full styling, fully offline), high-res PNG long screenshot, PDF (one-click export with a print-dialog fallback on very old runtimes), and **Word DOCX** (math & diagrams rasterized, images auto-scaled to fit the page) — all preserve dark/light theme.
@@ -68,7 +68,8 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 - 🚀 **Huge-doc smooth preview**: Sliding-window + virtual rendering for documents with tens of thousands of lines — never lags. External file changes auto-detected with reload prompt.
 - 🎨 **Deep personalization**: Light / Dark / Follow System; 5 color schemes (Default / Sunset / Forest / Nord / Dusk); editor / preview / code-block fonts can use any system-installed font (fully enumerated, searchable), or import local `.ttf` / `.otf` / `.woff` / `.woff2` fonts.
 - 🌐 **Chinese / English / Spanish UI**: Full multi-language interface, switchable any time in settings.
-- 💾 **Session restore**: Reopens tabs, folder workspace, and expanded directories from last session.
+- 💾 **Session restore**: Reopens tabs, folder workspace, and expanded directories from last session; each folder keeps its own session and sidebar state.
+- 🛡️ **No overwrite on new files**: New files with an existing name are auto-renamed, and a failed disk write never loses your edits.
 
 ---
 
