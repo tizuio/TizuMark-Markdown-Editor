@@ -156,15 +156,24 @@
       },
       async reloadTabFromDisk(tab) {
         if (!tab || !tab.filePath) return;
+        const isActive = tab === this.activeTab;
+        // 外部改动可能让上方内容变长/变短：按「行锚点」记录阅读位置，重载后原样还原
+        const anchor = isActive ? this._captureReadingAnchor() : null;
         try {
           const content = await this.readFileNormalized(tab.filePath);
           tab.content = content;
           tab.savedContent = content;
           await this.refreshFileMeta(tab);
           tab.pendingExternalChange = false;
-          if (tab === this.activeTab) {
+          if (isActive) {
             this.cm.setValue(content);
-            this.updatePreview();
+            if (anchor && anchor.cursor) {
+              const line = Math.min(anchor.cursor.line, Math.max(this.cm.lineCount() - 1, 0));
+              this.cm.setCursor({ line, ch: anchor.cursor.ch });
+            }
+            // await：_applyReadingAnchor 依赖重渲染后的 DOM（data-source-line 锚点）
+            await this.updatePreview();
+            this._applyReadingAnchor(anchor);
             this.updateOutline();
             this.updateWordCount();
           }
