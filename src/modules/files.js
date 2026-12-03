@@ -27,6 +27,8 @@
           tab.savedContent = content;
           // 重新加载：markdown 和图片都可能在外部被改动，清图片 base64 缓存强制重读
           this._imageBase64Cache.clear();
+          // 上方增删行会让行号整体漂移：先按行文本把锚点重定位到新文档
+          this._resolveAnchorShift(anchor, content);
           this.cm.setValue(content);
           // 取消 change 事件调度的 debounced 预览更新，后续显式调用 updatePreview 替代
           clearTimeout(this.debounceTimer);
@@ -35,6 +37,11 @@
             this.cm.setCursor({ line, ch: anchor.cursor.ch });
           }
           this.cm.clearHistory();
+          // 所见即所得：setValue 销毁了全部行 widget，旧遮罩表全是死节点，
+          // 增量刷新只会复用死标记 → 必须整篇重建（光标已就位，活动块按新光标判定）
+          if (this.viewMode === 'wysiwyg' && typeof this.renderWysiwygMasks === 'function') {
+            this.renderWysiwygMasks();
+          }
           await this.updatePreview();
           // 统一恢复阅读位置（编辑器按源码行、预览按 data-source-line 锚定）
           this._applyReadingAnchor(anchor);
@@ -50,11 +57,14 @@
       },
       // 记录当前阅读位置：编辑器取「视口顶所在行 + 该行已经滚过的像素」，
       // 预览取「视口内第一个可见 data-source-line 元素 + 它相对视口顶的偏移」。
-      // 重载后按同一锚点还原，内容长度变化也不会把读者甩到别处。
+      // 同时记下行文本：外部改动常让上方增删行，行号会整体漂移，只靠行号还原会把
+      // 读者丢到别的段落（纯阅读模式编辑器隐藏时行号更是恒为 0）。
       _captureReadingAnchor() {
-        const anchor = { line: 0, left: 0, offset: 0, previewLine: null, previewOffset: 0, previewTop: 0, cursor: null };
+        const anchor = { line: 0, left: 0, offset: 0, text: '', previewLine: null, previewOffset: 0, previewTop: 0, cursor: null };
         const cm = this.cm;
-        if (cm) {
+        const container = document.querySelector('.editor-container');
+        const editorHidden = !!(container && (container.classList.contains('preview-mode') || container.classList.contains('editor-collapsed')));
+        if (cm && !editorHidden) {
           try {
             const info = cm.getScrollInfo();
             const top = Math.max(0, (info && info.top) || 0);
@@ -63,9 +73,14 @@
             anchor.line = Math.max(0, line | 0);
             anchor.left = (info && info.left) || 0;
             anchor.offset = Math.max(0, top - (lineTop || 0));
-            const cur = cm.getCursor();
-            anchor.cursor = { line: cur.line, ch: cur.ch };
+            anchor.text = (cm.getLine(anchor.line) || '').trim();
           } catch (_) { /* 量不到就退回文首 */ }
+        }
+        if (cm) {
+          try {
+            const cur = cm.getCursor();
+            anchor.cursor = { line: cur.line, ch: cur.ch, text: (cm.getLine(cur.line) || '').trim() };
+          } catch (_) { /* 无光标 */ }
         }
         try {
           const pv = this.preview;
@@ -81,19 +96,61 @@
               anchor.previewOffset = r.top - pvTop; // 通常 ≤ 0（元素顶已滚过视口顶）
               break;
             }
+            // 纯阅读/编辑器折叠：编辑器量不到位置，改用预览首个可见块的首行做行锚点
+            if (editorHidden && anchor.previewLine != null && cm) {
+              anchor.line = Math.max(0, anchor.previewLine - 1);
+              anchor.text = (cm.getLine(anchor.line) || '').trim();
+            }
           }
         } catch (_) { /* 预览无可锚元素 */ }
         return anchor;
       },
+      // 外部改动后把锚点行号从旧文档重定位到新文档：先看同一行号文本是否一致，
+      // 不一致就以视口顶行文本向上下两侧找最近的一行，按位移同步 line / previewLine / 光标行。
+      // 找不到（该行本身被改写）时保留原行号（与旧行为一致）。
+      _resolveAnchorShift(anchor, content) {
+        if (!anchor) return 0;
+        const lines = String(content == null ? '' : content).split('\n');
+        const lastLine = Math.max(lines.length - 1, 0);
+        const norm = (i) => String(lines[i] || '').trim();
+        const findLine = (line, text) => {
+          const start = Math.min(Math.max(line || 0, 0), lastLine);
+          const want = String(text || '').trim();
+          if (!want) return start;
+          if (norm(start) === want) return start;
+          const limit = Math.max(lines.length, 400);
+          for (let d = 1; d <= limit; d++) {
+            const up = start - d;
+            const down = start + d;
+            if (up >= 0 && norm(up) === want) return up;
+            if (down <= lastLine && norm(down) === want) return down;
+          }
+          return start;
+        };
+        const oldLine = Math.max(0, anchor.line || 0);
+        const newLine = findLine(oldLine, anchor.text);
+        const shift = newLine - oldLine;
+        anchor.line = newLine;
+        if (anchor.previewLine != null) {
+          // 预览块首行按同一位移跟随（块首行文本不一定等于视口顶行文本）
+          anchor.previewLine = Math.min(Math.max(1, anchor.previewLine + shift), lastLine + 1);
+        }
+        if (anchor.cursor) {
+          anchor.cursor.line = findLine(Math.max(0, anchor.cursor.line || 0), anchor.cursor.text);
+        }
+        return shift;
+      },
       // 按 _captureReadingAnchor 的锚点还原。与 _restoreSwitchScroll 同口径：
       // 先关滚动同步双锁，落定后下一 tick 交还给用户滚动。
-      // ⚠️ 必须先落一次、再在 0.6s 内做有限次收敛：WYSIWYG 在 setValue 后会于 250ms 重建遮罩，
-      // 遮罩缺位期间文档变矮，浏览器会把 scrollTop 夹到可滚动上限（小文档直接夹到 0）；
-      // 单次还原必然被这次重排击穿，表现为「重载后回到文首」。
+      // ⚠️ 必须先落一次、再在约 1.5s 内做有限次收敛：WYSIWYG 在 setValue 后会重建遮罩，
+      // 且全量模式是「视口先挂 + 其余分批补挂」——上方块陆续补挂会持续压缩文档高度，
+      // 单次还原必然被这些重排击穿，表现为「重载后回到文首/停在别处」。
+      // 每轮都按当前高度重新计算目标，连续两轮都贴住目标（≤24px）才停。
       _applyReadingAnchor(anchor, attempt) {
         const cm = this.cm;
         if (!anchor || !cm) return;
         attempt = attempt || 0;
+        if (attempt === 0) this._readingAnchorDrift = null;
         let target = 0;
         try {
           const lastLine = Math.max(cm.lineCount() - 1, 0);
@@ -106,14 +163,17 @@
           this._restorePreviewAnchor(anchor);
           setTimeout(() => this._resumeScroll(), 0);
         } catch (_) { /* 还原失败按默认位置 */ return; }
-        if (attempt < 3) {
-          setTimeout(() => {
-            try {
-              const now = this.cm.getScrollInfo().top;
-              if (Math.abs(now - target) > 24) this._applyReadingAnchor(anchor, attempt + 1);
-            } catch (_) { /* 忽略 */ }
-          }, 150 * (attempt + 1));
-        }
+        if (attempt >= 12) return;
+        setTimeout(() => {
+          try {
+            const now = this.cm.getScrollInfo().top;
+            const drift = Math.abs(now - target);
+            const prevDrift = this._readingAnchorDrift;
+            this._readingAnchorDrift = drift;
+            // 本轮没贴住、或上一轮没贴住（高度仍在变化）→ 继续收敛
+            if (drift > 24 || (prevDrift != null && prevDrift > 24)) this._applyReadingAnchor(anchor, attempt + 1);
+          } catch (_) { /* 忽略 */ }
+        }, 120);
       },
       // 预览侧还原：以 data-source-line 元素为锚做位移补偿；无锚点时退回像素位置。
       _restorePreviewAnchor(anchor) {

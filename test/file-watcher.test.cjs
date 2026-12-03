@@ -94,6 +94,9 @@ test('filewatcher: ignoreAllExternalChanges 忽略全部并清空队列', async 
 test('filewatcher: 阅读位置按行锚点捕获与还原（编辑器 + 预览）', async () => withEditor(
   { captureInitErr: true },
   async (w, ed) => {
+    // 本用例按「编辑器可见」口径断言：清掉默认视图可能带来的隐藏类
+    const container = w.document.querySelector('.editor-container');
+    container.classList.remove('preview-mode', 'editor-collapsed');
     const cm = ed.cm;
     cm.getScrollInfo = () => ({ top: 310, left: 0, height: 5000, clientHeight: 500 });
     cm.lineAtHeight = () => 15;
@@ -133,17 +136,18 @@ test('filewatcher: reloadTabFromDisk 重载后还原阅读位置与光标', asyn
   { captureInitErr: true },
   async (w, ed) => {
     const tab = { name: 'a.md', filePath: 'C:/a.md', content: 'OLD', savedContent: 'OLD', pendingExternalChange: true };
+    const NEW = Array.from({ length: 50 }, (_, i) => 'NEW-' + i).join('\n');
     ed.tabs = [tab];
     ed.activeTabIndex = 0;
     ed.activeTab = tab;
-    ed.readFileNormalized = async () => 'NEW';
+    ed.readFileNormalized = async () => NEW;
     ed.refreshFileMeta = async () => {};
     ed.updatePreview = async () => {};
     ed.updateOutline = () => {};
     ed.updateWordCount = () => {};
     ed.updateTabDisplay = () => {};
 
-    const anchor = { line: 7, offset: 0, previewLine: 7, previewOffset: -10, cursor: { line: 7, ch: 2 } };
+    const anchor = { line: 7, offset: 0, text: 'NEW-7', previewLine: 7, previewOffset: -10, cursor: { line: 7, ch: 2, text: 'NEW-7' } };
     let captured = 0;
     let applied = null;
     ed._captureReadingAnchor = () => { captured++; return anchor; };
@@ -157,13 +161,13 @@ test('filewatcher: reloadTabFromDisk 重载后还原阅读位置与光标', asyn
 
     await ed.reloadTabFromDisk(tab);
 
-    assert.deepStrictEqual(setValues, ['NEW'], '应写入磁盘新内容');
+    assert.deepStrictEqual(setValues, [NEW], '应写入磁盘新内容');
     assert.strictEqual(captured, 1, '重载前应捕获一次阅读位置');
     assert.strictEqual(applied, anchor, '重渲染后应还原同一锚点');
     assert.ok(cursorSet, '应还原光标');
     assert.strictEqual(cursorSet.line, 7, '光标行应还原');
     assert.strictEqual(cursorSet.ch, 2, '光标列应还原');
-    assert.strictEqual(tab.content, 'NEW');
+    assert.strictEqual(tab.content, NEW);
     assert.strictEqual(tab.pendingExternalChange, false);
   }
 ));
@@ -199,5 +203,96 @@ test('filewatcher: 还原被遮罩重建夹回 0 后会收敛重试到目标位�
     await delay(700);
     assert.ok(calls.length >= 3, '被夹回后应收敛重试而非停在文首');
     assert.strictEqual(scrollTopNow, 310, '最终应落到「行高 15*20 + 行内偏移 10」');
+  }
+));
+
+// 外部在文首插入行后，「第 15 行」已不是原来那段内容：必须按行文本把锚点重定位，
+// 否则行号原地不动 = 读者看到的段落被顶走（2026-12-03 用户实测：阅读/源码模式重载后位置不对）。
+test('filewatcher: 上方插入行后锚点按行文本重定位（行号 + 预览行 + 光标）', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    const oldLines = Array.from({ length: 100 }, (_, i) => '旧第 ' + i + ' 行');
+    oldLines[15] = '锚点目标行';
+    const added = Array.from({ length: 20 }, (_, i) => '新增第 ' + i + ' 行');
+    const newContent = added.concat(oldLines).join('\n');
+
+    const anchor = {
+      line: 15, offset: 10, text: '锚点目标行',
+      previewLine: 16, previewOffset: -8, previewTop: 310,
+      cursor: { line: 15, ch: 2, text: '锚点目标行' },
+    };
+    const shift = ed._resolveAnchorShift(anchor, newContent);
+
+    assert.strictEqual(shift, 20, '应按文本匹配算出 +20 行位移');
+    assert.strictEqual(anchor.line, 35, '编辑器锚点行应跟随位移');
+    assert.strictEqual(anchor.previewLine, 36, '预览块首行应跟随同一位移');
+    assert.strictEqual(anchor.cursor.line, 35, '光标行应跟随位移');
+    assert.strictEqual(newContent.split('\n')[anchor.line], '锚点目标行', '重定位后仍指向同一段内容');
+  }
+));
+
+test('filewatcher: 锚点行内容被改写时保留原行号（不误跳到别处重复文本）', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    const lines = Array.from({ length: 50 }, (_, i) => '第 ' + i + ' 行');
+    const anchor = { line: 10, text: '已被删除的行', previewLine: 11, cursor: { line: 10, ch: 0, text: '已被删除的行' } };
+    const shift = ed._resolveAnchorShift(anchor, lines.join('\n'));
+    assert.strictEqual(shift, 0, '找不到同一段文本时不应乱位移');
+    assert.strictEqual(anchor.line, 10);
+    assert.strictEqual(anchor.previewLine, 11);
+    assert.strictEqual(anchor.cursor.line, 10);
+  }
+));
+
+// 纯阅读模式编辑器被 display:none，getScrollInfo/heightAtLine 全为 0：
+// 行锚点必须取自预览首个可见块的首行，否则重载后行号恒为 0（回文首）。
+test('filewatcher: 纯阅读模式锚点取预览块首行（编辑器隐藏时行号不为 0）', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    const container = w.document.querySelector('.editor-container');
+    container.classList.add('preview-mode');
+    try {
+      ed.cm.getScrollInfo = () => ({ top: 0, left: 0, height: 0, clientHeight: 0 });
+      ed.cm.lineAtHeight = () => 0;
+      ed.cm.heightAtLine = () => 0;
+      ed.cm.lineCount = () => 100;
+      ed.cm.getLine = (l) => (l === 20 ? '第 21 行的正文' : '');
+      ed.cm.getCursor = () => ({ line: 0, ch: 0 });
+      ed.preview.getBoundingClientRect = () => ({ top: 0 });
+      ed.preview.querySelectorAll = () => [{
+        getBoundingClientRect: () => ({ top: -20, bottom: 40 }),
+        getAttribute: () => '21',
+      }];
+      ed.preview.scrollTop = 900;
+
+      const anchor = ed._captureReadingAnchor();
+      assert.strictEqual(anchor.previewLine, 21, '预览锚点应为首个可见块的首行');
+      assert.strictEqual(anchor.line, 20, '行锚点应取该块首行（1-based → 0-based）');
+      assert.strictEqual(anchor.text, '第 21 行的正文', '应记录该行文本用于重定位');
+    } finally {
+      container.classList.remove('preview-mode');
+    }
+  }
+));
+
+// WYSIWYG setValue（整篇替换）会销毁所有行 widget：旧 marks 只剩死节点，
+// 增量重键会把这些死标记复用到新块上 → marks 有 N 项但 DOM 无遮罩（整篇停在源码态）。
+test('filewatcher: 所见即所得 setValue 重载触发整篇遮罩重建', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    const prevMode = ed.viewMode;
+    let rebuilt = 0;
+    const prevRender = ed.renderWysiwygMasks;
+    ed.renderWysiwygMasks = () => { rebuilt++; };
+    ed.viewMode = 'wysiwyg';
+    try {
+      ed.refreshWysiwygBlocks({ origin: 'setValue', from: { line: 0, ch: 0 }, to: { line: 5, ch: 0 }, text: ['x'], removed: ['y'] });
+      await delay(400);
+      assert.strictEqual(rebuilt, 1, 'setValue 应触发 renderWysiwygMasks 全量重建');
+    } finally {
+      ed.viewMode = prevMode;
+      ed.renderWysiwygMasks = prevRender;
+      if (ed._wysiwygMaskTimer) { clearTimeout(ed._wysiwygMaskTimer); ed._wysiwygMaskTimer = null; }
+    }
   }
 ));
