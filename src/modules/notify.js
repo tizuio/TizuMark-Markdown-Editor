@@ -156,15 +156,33 @@
       },
       async reloadTabFromDisk(tab) {
         if (!tab || !tab.filePath) return;
+        const isActive = tab === this.activeTab;
+        // 外部改动可能让上方内容变长/变短：按「行锚点」记录阅读位置，重载后原样还原
+        const anchor = isActive ? this._captureReadingAnchor() : null;
         try {
           const content = await this.readFileNormalized(tab.filePath);
           tab.content = content;
           tab.savedContent = content;
           await this.refreshFileMeta(tab);
           tab.pendingExternalChange = false;
-          if (tab === this.activeTab) {
+          if (isActive) {
+            // 上方增删行会让行号整体漂移：先按行文本把锚点重定位到新文档
+            if (anchor) this._resolveAnchorShift(anchor, content);
             this.cm.setValue(content);
-            this.updatePreview();
+            // 取消 change 调度的防抖预览更新：下面显式 updatePreview，
+            // 避免旧定时器晚到、按（纯阅读模式下恒为 0 的）编辑器位置把预览刷回顶部
+            clearTimeout(this.debounceTimer);
+            if (anchor && anchor.cursor) {
+              const line = Math.min(anchor.cursor.line, Math.max(this.cm.lineCount() - 1, 0));
+              this.cm.setCursor({ line, ch: anchor.cursor.ch });
+            }
+            // 所见即所得：setValue 销毁全部行 widget，旧遮罩全是死节点 → 整篇重建
+            if (this.viewMode === 'wysiwyg' && typeof this.renderWysiwygMasks === 'function') {
+              this.renderWysiwygMasks();
+            }
+            // await：_applyReadingAnchor 依赖重渲染后的 DOM（data-source-line 锚点）
+            await this.updatePreview();
+            this._applyReadingAnchor(anchor);
             this.updateOutline();
             this.updateWordCount();
           }

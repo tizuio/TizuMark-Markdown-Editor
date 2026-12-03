@@ -10,6 +10,7 @@
           newFile: { key: 'Ctrl+N', label: '新建' },
           openFile: { key: 'Ctrl+O', label: '打开' },
           saveFile: { key: 'Ctrl+S', label: '保存' },
+          reloadFile: { key: 'Ctrl+R', label: '重新加载' },
           closeTab: { key: 'Ctrl+W', label: '关闭标签页' },
           openTabInWindow: { key: 'Ctrl+Shift+O', label: '在新窗口打开' },
           find: { key: 'Ctrl+F', label: '查找替换' },
@@ -80,7 +81,7 @@
         return {
           vscode: {
             newFile:'Ctrl+N', openFile:'Ctrl+O', saveFile:'Ctrl+S', saveAs:'Ctrl+Shift+S',
-            closeTab:'Ctrl+W', find:'Ctrl+F', crossSearch:'Ctrl+H',
+            closeTab:'Ctrl+W', find:'Ctrl+F', crossSearch:'Ctrl+H', reloadFile:'Ctrl+R',
             nextTab:'Ctrl+Tab', prevTab:'Ctrl+Shift+Tab',
             bold:'', italic:'Ctrl+I', inlineCode:'Ctrl+`', insertLink:'Ctrl+K',
             insertMathBlock:'Ctrl+Shift+M', toggleTheme:'Ctrl+Shift+T', fileSearch:'Ctrl+P',
@@ -91,7 +92,7 @@
           },
           typora: {
             newFile:'Ctrl+N', openFile:'Ctrl+O', saveFile:'Ctrl+S', closeTab:'Ctrl+W',
-            find:'Ctrl+F', crossSearch:'Ctrl+H',
+            find:'Ctrl+F', crossSearch:'Ctrl+H', reloadFile:'Ctrl+R',
             nextTab:'Ctrl+Tab', prevTab:'Ctrl+Shift+Tab',
             bold:'Ctrl+B', italic:'Ctrl+I', insertLink:'Ctrl+K', exportPDF:'Ctrl+P', fileSearch:'',
             inlineCode:'Ctrl+Shift+`', strikethrough:'Ctrl+Shift+5', codeBlock:'Ctrl+Shift+K',
@@ -103,7 +104,7 @@
           },
           sublime: {
             newFile:'Ctrl+N', openFile:'Ctrl+O', saveFile:'Ctrl+S', saveAs:'Ctrl+Shift+S',
-            closeTab:'Ctrl+W', find:'Ctrl+F', crossSearch:'Ctrl+H',
+            closeTab:'Ctrl+W', find:'Ctrl+F', crossSearch:'Ctrl+H', reloadFile:'Ctrl+R',
             nextTab:'Ctrl+Tab', prevTab:'Ctrl+Shift+Tab',
             exportPDF:'Ctrl+P', toggleTheme:'Ctrl+Shift+T', fileSearch:'',
             insertLineBelow:'Ctrl+Enter', insertLineAbove:'Ctrl+Shift+Enter',
@@ -392,6 +393,7 @@
           'btn-new': 'newFile',
           'btn-open': 'openFile',
           'btn-save': 'saveFile',
+          'btn-reload-menu': 'reloadFile',
           'btn-save-as': 'saveAs',
           'btn-export-pdf': 'exportPDF',
         };
@@ -416,7 +418,7 @@
         const groupLabels = this.t('shortcutGroup') || {};
         // 按功能分组展示，便于在长列表中查找
         const groups = [
-          { key: 'file', ids: ['newFile', 'openFile', 'saveFile', 'saveAs', 'closeTab', 'openTabInWindow', 'exportPDF', 'closeToTray'] },
+          { key: 'file', ids: ['newFile', 'openFile', 'saveFile', 'reloadFile', 'saveAs', 'closeTab', 'openTabInWindow', 'exportPDF', 'closeToTray'] },
           { key: 'search', ids: ['find', 'crossSearch', 'fileSearch'] },
           { key: 'tabView', ids: ['nextTab', 'prevTab', 'toggleView', 'toggleSidebar', 'toggleTheme', 'foldBlock', 'unfoldBlock', 'foldAll', 'unfoldAll'] },
           { key: 'format', ids: ['bold', 'italic', 'strikethrough', 'inlineCode', 'highlight', 'insertSuperscript', 'insertSubscript', 'moveLineUp', 'moveLineDown', 'insertLineBelow', 'insertLineAbove'] },
@@ -810,6 +812,7 @@
         // Global actions (work anywhere via document keydown handler)
         const globalMap = {
           saveFile: () => this.saveFile(),
+          reloadFile: () => this.reloadFile(),
           openFile: () => this.openFile(),
           newFile: () => this.newFile(),
           closeTab: () => this.closeTab(this.activeTabIndex),
@@ -851,7 +854,12 @@
         // for handled keys, so the event still reaches the document handler.
         for (const [action, fn] of Object.entries(globalMap)) {
           const key = s[action]?.key;
-          if (key) extraKeys[toCmKey(key)] = false;
+          if (!key) continue;
+          const cmKey = toCmKey(key);
+          // 键位已被编辑器动作占用（用户把某编辑器动作绑到全局键上）时保留编辑器 handler：
+          // 全局派发在捕获阶段 stopPropagation，CM 侧不会重复执行。直接覆盖会把编辑器动作
+          // 的 extraKeys 吞成 false（table-shortcut 回归用例即此场景）。
+          if (extraKeys[cmKey] == null) extraKeys[cmKey] = false;
         }
   
         // 文档首/末导航（与常见编辑器一致：无 Shift=移动光标，带 Shift=从光标处选中）。

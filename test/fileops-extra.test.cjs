@@ -204,8 +204,33 @@ test('fileops-extra: reloadFile 重新读盘并覆盖内容', async () => {
   } finally { cleanup(w); }
 });
 
-test('fileops-extra: ensureTabLoaded 懒加载与失败兜底', async () => {
-  let fail = false;
+// 工具栏 / 菜单（Ctrl+R）重载后，编辑器内容已与磁盘一致，横幅必须收起；
+// 否则用户会看到「文件已被外部修改」一直挂着（2026-12-03 用户实测）。
+test('fileops-extra: reloadFile 清除外部变更标记与横幅', async () => {
+  const { w, ed } = await makeEditor(async (cmd) => {
+    if (cmd === 'read_file') return '磁盘最新内容';
+    return undefined;
+  });
+  try {
+    ed.showLoading = () => {};
+    ed.hideLoading = () => {};
+    await ed.addTab('r.md', '内存旧内容', 'C:/t/r.md');
+    const tab = ed.activeTab;
+    tab.pendingExternalChange = true;
+    ed._externalQueue = [tab];
+    ed.renderExternalChangeBanner(tab);
+    const banner = w.document.getElementById('external-change-banner');
+    assert.ok(banner.classList.contains('visible'), '前置：横幅应可见');
+
+    await ed.reloadFile();
+
+    assert.strictEqual(tab.pendingExternalChange, false, '重载后应清除外部变更标记');
+    assert.ok(!ed._externalQueue.includes(tab), '重载后应出队');
+    assert.ok(!banner.classList.contains('visible'), '重载后横幅应收起');
+  } finally { cleanup(w); }
+});
+
+test('fileops-extra: ensureTabLoaded 懒加载与失败兜底', async () => {  let fail = false;
   const { w, ed } = await makeEditor(async (cmd) => {
     if (cmd === 'read_file') {
       if (fail) throw JSON.stringify({ kind: 'NotFound', path: 'C:/t/x.md', message: 'gone' });
