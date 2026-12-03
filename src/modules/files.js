@@ -45,6 +45,15 @@
           await this.updatePreview();
           // 统一恢复阅读位置（编辑器按源码行、预览按 data-source-line 锚定）
           this._applyReadingAnchor(anchor);
+          // 重载成功后编辑器已与磁盘一致：清掉「外部已修改」标记与提示条，
+          // 否则从工具栏/菜单重载后横幅仍停在原处（横幅入口由 dismissExternalChange 负责出队）
+          tab.pendingExternalChange = false;
+          if (Array.isArray(this._externalQueue)) {
+            const qi = this._externalQueue.indexOf(tab);
+            if (qi !== -1) this._externalQueue.splice(qi, 1);
+          }
+          await this.refreshFileMeta(tab);
+          this.updateExternalChangeBanner();
           this.updateWordCount();
           this.updateOutline();
           this.updateTabDisplay();
