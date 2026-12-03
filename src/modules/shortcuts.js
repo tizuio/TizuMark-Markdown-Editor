@@ -854,7 +854,12 @@
         // for handled keys, so the event still reaches the document handler.
         for (const [action, fn] of Object.entries(globalMap)) {
           const key = s[action]?.key;
-          if (key) extraKeys[toCmKey(key)] = false;
+          if (!key) continue;
+          const cmKey = toCmKey(key);
+          // 键位已被编辑器动作占用（用户把某编辑器动作绑到全局键上）时保留编辑器 handler：
+          // 全局派发在捕获阶段 stopPropagation，CM 侧不会重复执行。直接覆盖会把编辑器动作
+          // 的 extraKeys 吞成 false（table-shortcut 回归用例即此场景）。
+          if (extraKeys[cmKey] == null) extraKeys[cmKey] = false;
         }
   
         // 文档首/末导航（与常见编辑器一致：无 Shift=移动光标，带 Shift=从光标处选中）。
