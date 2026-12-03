@@ -1232,15 +1232,18 @@
     CodeMirror.registerHelper('hint', 'katex', hint);
     // 顶层 keymap：必须压过 editor-core 的 extraKeys.Tab（否则 Tab 只会缩进）。
     // show-hint 弹层打开时它后加的 keymap 更靠前，接管 Tab/Esc；关闭后回到这里跳占位符。
+    // ⚠️ 无占位可跳时必须返回 CodeMirror.Pass（放行给 extraKeys.Tab 缩进）。
+    // CM5 的 doHandleBinding 以 `bound(cm) != Pass` 判定「已处理」，返回 false 会被当成
+    // 已处理 → Tab 被吞掉、既不缩进也不插空格（2026-12-03 用户实测「Tab 不起作用」）。
     cm.addKeyMap({
       Tab: function (inst) {
         const st = inst._tmKatexSnippet;
-        if (!st || st.idx >= st.stops.length) { inst._tmKatexSnippet = null; return false; }
+        if (!st || st.idx >= st.stops.length) { inst._tmKatexSnippet = null; return CodeMirror.Pass; }
         inst.setCursor(st.stops[st.idx++]);
         if (st.idx >= st.stops.length) inst._tmKatexSnippet = null;
         return true;
       },
-      Esc: function (inst) { inst._tmKatexSnippet = null; return false; },
+      Esc: function (inst) { inst._tmKatexSnippet = null; return CodeMirror.Pass; },
     });
 
     cm.on('cursorActivity', function () {
