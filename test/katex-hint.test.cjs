@@ -130,6 +130,31 @@ test('katex-hint: snippet 展开带 #1/#2 占位且 Tab 顺序跳转', async () 
   } finally { cleanup(w); }
 });
 
+test('katex-hint: 无待跳占位时 Tab/Esc 必须放行（否则 Tab 被吞掉）', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    const cm = ed.cm;
+    let tabHandler = null;
+    let escHandler = null;
+    for (const map of cm.state.keyMaps) {
+      if (map && typeof map.Tab === 'function' && !tabHandler) tabHandler = map.Tab;
+      if (map && typeof map.Esc === 'function' && !escHandler) escHandler = map.Esc;
+    }
+    assert.ok(tabHandler, '应安装 KaTeX 顶层 Tab keymap');
+    assert.ok(escHandler, '应安装 KaTeX 顶层 Esc keymap');
+    cm._tmKatexSnippet = null;
+    // CM5 doHandleBinding 以 `bound(cm) != Pass` 判定已处理：返回 false 会吞掉按键
+    assert.strictEqual(tabHandler(cm), w.CodeMirror.Pass, '无 snippet 时 Tab 应返回 CodeMirror.Pass（放行给缩进）');
+    assert.strictEqual(escHandler(cm), w.CodeMirror.Pass, 'Esc 同样应放行');
+    // 有待跳占位时仍须自己消费
+    cm.setValue('abcdef');
+    cm._tmKatexSnippet = { stops: [{ line: 0, ch: 1 }, { line: 0, ch: 3 }], idx: 1 };
+    assert.strictEqual(tabHandler(cm), true, '有占位时 Tab 应消费并跳到下一个占位');
+    assert.strictEqual(cm.getCursor().ch, 3, '光标应落到第二个占位');
+    assert.strictEqual(cm.getCursor().line, 0);
+  } finally { cleanup(w); }
+});
+
 test('katex-hint: 静态接线（index.html 脚本顺序 + CSS）', async () => {
   const fs = require('fs');
   const html = fs.readFileSync('src/index.html', 'utf8');
