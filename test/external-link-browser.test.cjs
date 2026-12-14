@@ -46,6 +46,24 @@ test('源码静态守卫：无 window.open / location.href 外链回退，全局
   assert.strictEqual((i18n.match(/openExternalFailed:/g) || []).length, 3, 'openExternalFailed 应有 zh/en/es 三份文案');
 });
 
+test('源码静态守卫：Rust 全局 on_navigation 兜底拦截外链（issue #106 第二道防线）', () => {
+  // 前端 preventDefault 可被中键/右键/拖放/<meta refresh> 绕过；Rust 侧必须有全局导航守卫，
+  // 拦截外链交系统浏览器，防止 WebView 跳走后自定义标题栏消失、窗口关不掉。
+  const lib = fs.readFileSync(path.join(ROOT, 'src-tauri', 'src', 'lib.rs'), 'utf8');
+  assert.ok(lib.includes('fn allow_navigation('), 'lib.rs 缺 allow_navigation 导航判定函数');
+  assert.match(lib, /fn navigation_guard_plugin[<(]/, 'lib.rs 缺 navigation_guard_plugin 全局守卫');
+  assert.match(lib, /\.on_navigation\(\|webview, url\|/, '守卫插件未注册 on_navigation hook');
+  assert.match(lib, /\.plugin\(navigation_guard_plugin\(\)\)/, 'navigation_guard_plugin 未注册到 Builder（不会生效）');
+  // 自身页面白名单 + 外链交浏览器 + 未知协议拦截
+  assert.ok(lib.includes('tauri.localhost'), '未放行生产自身页面 tauri.localhost');
+  assert.ok(lib.includes('localhost') && lib.includes('127.0.0.1'), '未放行 dev 自身页面');
+  assert.match(lib, /scheme == "mailto" \|\| scheme == "tel"/, 'mailto/tel 未交系统浏览器');
+  assert.match(lib, /shell\(\)\.open\(target, None\)/, '外链未通过 shell.open 交系统浏览器');
+  // Rust 单测存在
+  assert.match(lib, /fn test_allow_navigation_internal_and_external\(/, '缺内部/外部导航判定单测');
+  assert.match(lib, /fn test_allow_navigation_external_goes_browser_blocked\(/, '缺外链交浏览器/未知协议拦截单测');
+});
+
 test('更新说明链接点击：preventDefault 且走系统浏览器（不导航软件窗口）', async () => {
   await withEditor({}, async (w, ed) => {
     let opened = null;

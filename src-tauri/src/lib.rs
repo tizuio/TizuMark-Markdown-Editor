@@ -5,7 +5,8 @@ use std::ops::Deref;
 use encoding_rs::GB18030;
 use std::sync::Mutex;
 use notify::{Watcher, RecursiveMode, RecommendedWatcher, Config as NotifyConfig, Event as NotifyEvent};
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, Url};
+use tauri_plugin_shell::ShellExt;
 use tauri::path::BaseDirectory;
 use tauri::WindowEvent;
 use tauri::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState};
@@ -300,6 +301,55 @@ fn close_taken_over(state: Option<&CloseReadyState>, label: &str) -> bool {
     state
         .and_then(|s| s.0.lock().ok().map(|g| g.contains(label)))
         .unwrap_or(false)
+}
+
+// issue #106：导航守卫。前端 openExternal/preventDefault 是第一道防线，但中键/右键、
+// 拖放链接、注入 HTML 的 <form>/<meta refresh> 等可绕过前端直接让 WebView 导航到外部 URL，
+// 一旦跳走自定义标题栏 DOM 被替换 → 窗口按钮全没了、无法关闭（且 mark_close_ready 粘性
+// 登记导致 close-requested 无人接收、窗口卡死）。此处在 Rust 侧用全局 on_navigation 兜底：
+// 同源/内部协议放行，外部链接交系统浏览器并取消本次导航。
+//
+// 纯函数：导航决策。返回 true=放行 WebView 内导航，false=拦截（外部链接已交给系统浏览器）。
+// 判定口径与前端 misc-ui.js 的全局外链委托保持一致：
+// - 放行：tauri:/ipc:/devtools:/blob:/data:/chrome-extension:/about: 等非 http(s) 内部协议，
+//   以及 http(s) 且 host 属于应用自身（tauri.localhost / localhost / 127.0.0.1，端口任意）；
+// - 拦截并交系统浏览器：mailto:/tel: 与所有非自身 host 的 http(s) 外链；
+// - 拦截不打开：其余未知协议（file: 等，避免在应用内打开本地文件/任意 scheme）。
+fn allow_navigation(url: &Url, open_external: impl FnOnce(&str)) -> bool {
+    let scheme = url.scheme();
+    let host = url.host_str().unwrap_or("");
+    // 内部 / 非导航协议：一律放行（含 # 锚点，锚点 navigation 同源 host）
+    if matches!(scheme, "tauri" | "ipc" | "devtools" | "blob" | "data" | "chrome-extension" | "about") {
+        return true;
+    }
+    if scheme == "http" || scheme == "https" {
+        // 应用自身页面：生产 tauri.localhost，开发 localhost/127.0.0.1（devUrl 1420）
+        if host == "tauri.localhost" || host == "localhost" || host == "127.0.0.1" {
+            return true;
+        }
+        // 外部网页：交系统浏览器，取消应用内导航
+        open_external(url.as_str());
+        return false;
+    }
+    if scheme == "mailto" || scheme == "tel" {
+        open_external(url.as_str());
+        return false;
+    }
+    // 其余未知协议（file: / 自定义 scheme 等）：拦截，不打开
+    false
+}
+
+// 全局导航守卫 plugin：on_navigation 走 Tauri plugin store，对所有 Webview（含 tauri.conf.json
+// 定义的主窗口与前端创建的 editor-* 分离窗口）生效——Builder 本身无 on_navigation 方法。
+fn navigation_guard_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("navigation-guard")
+        .on_navigation(|webview, url| {
+            allow_navigation(url, |target| {
+                // app_handle 实现 Manager → ShellExt::shell() 可用；shell:allow-open 已在 capabilities 授权
+                let _ = webview.app_handle().shell().open(target, None);
+            })
+        })
+        .build()
 }
 
 fn build_tray(app: &tauri::AppHandle) -> tauri::Result<TrayIcon> {
@@ -1545,6 +1595,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
+        // issue #106：全局导航守卫（必须注册在所有窗口创建前；plugin 级 on_navigation
+        // 覆盖主窗口 + editor-* 分离窗口，拦外链交系统浏览器，防跳走后标题栏消失/关不掉）
+        .plugin(navigation_guard_plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
@@ -2697,6 +2750,52 @@ fn test_build_cdp_print_params_outline_disabled() {
         let missing = std::env::temp_dir().join("tizumark_b64_missing_xyz.png");
         let res = test_block_on(fetch_image_as_base64(missing.to_str().unwrap().to_string()));
         assert!(res.is_err(), "不存在的本地文件应返回错误");
+    }
+
+    #[test]
+    fn test_allow_navigation_internal_and_external() {
+        // 应用自身页面放行：生产 tauri.localhost / 开发 localhost:1420、127.0.0.1
+        for u in [
+            "https://tauri.localhost/",
+            "http://localhost:1420/",
+            "http://127.0.0.1:1420/index.html",
+        ] {
+            let mut opened = Vec::new();
+            let allow = allow_navigation(&Url::parse(u).unwrap(), |t| opened.push(t.to_string()));
+            assert!(allow, "自身页面应放行: {}", u);
+            assert!(opened.is_empty(), "自身页面不得交系统浏览器: {}", u);
+        }
+
+        // 内部 / 非导航协议放行
+        for u in ["tauri://localhost/", "devtools://devtools/", "about:blank", "blob:https://tauri.localhost/uuid", "data:text/plain,hi"] {
+            let mut opened = Vec::new();
+            let allow = allow_navigation(&Url::parse(u).unwrap(), |t| opened.push(t.to_string()));
+            assert!(allow, "内部协议应放行: {}", u);
+            assert!(opened.is_empty(), "内部协议不得交系统浏览器: {}", u);
+        }
+
+        // 锚点（# 片段）同源放行（issue #106 不能误伤文档内跳转）
+        let mut opened = Vec::new();
+        let allow = allow_navigation(&Url::parse("http://localhost:1420/#section-2").unwrap(), |t| opened.push(t.to_string()));
+        assert!(allow, "同源锚点应放行");
+        assert!(opened.is_empty());
+    }
+
+    #[test]
+    fn test_allow_navigation_external_goes_browser_blocked() {
+        // 外部 http(s) + mailto/tel：拦截应用内导航，并交系统浏览器
+        for u in ["https://example.com/page", "http://evil.test/x", "mailto:a@b.com", "tel:12345"] {
+            let mut opened = Vec::new();
+            let allow = allow_navigation(&Url::parse(u).unwrap(), |t| opened.push(t.to_string()));
+            assert!(!allow, "外链应拦截应用内导航: {}", u);
+            assert_eq!(opened, vec![u.to_string()], "外链应原样交系统浏览器: {}", u);
+        }
+
+        // 未知协议（file: 等）：拦截，但不交系统浏览器（避免任意协议被打开）
+        let mut opened = Vec::new();
+        let allow = allow_navigation(&Url::parse("file:///C:/Windows/win.ini").unwrap(), |t| opened.push(t.to_string()));
+        assert!(!allow, "未知协议应拦截");
+        assert!(opened.is_empty(), "未知协议不应交系统浏览器");
     }
 
     #[test]

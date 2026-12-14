@@ -1940,9 +1940,10 @@
     },
 
     // 所见即所得的编辑器外壳同步：
-    //   1) 行号——所见即所得下隐藏（与阅读模式一致，无编辑 gutter），离开时按设置恢复；
-    //   2) 最大宽度——设置 maxWidth 时与阅读模式同款居中（阅读模式是 #preview 内联
-    //      max-width + margin:0 auto，遮罩在 CM 行流里，对 .CodeMirror-lines 做等价处理）。
+    //   行号——所见即所得下隐藏（与阅读模式一致，无编辑 gutter），离开时按设置恢复。
+    //   （原 maxWidth 限宽居中已随该设置项移除（2026-12-15）：行留白由
+    //   --wysiwyg-line-inset（= 正文边距 --preview-padding）在 CSS 层驱动，见 styles.css
+    //   「.editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line」等规则。）
     // 在 renderWysiwygMasks（进入）/ clearWysiwygMasks（离开）/ applySettings（设置变更）调用。
     applyWysiwygEditorChrome() {
       const cm = this.cm;
@@ -1951,17 +1952,6 @@
       try {
         cm.setOption('lineNumbers', on ? false : !!(this.settings && this.settings.lineNumbers));
       } catch (_) { /* 切换失败不阻断 */ }
-      let linesEl = null;
-      try {
-        const wrapper = cm.getWrapperElement();
-        linesEl = wrapper ? wrapper.querySelector('.CodeMirror-lines') : null;
-      } catch (_) {}
-      if (linesEl) {
-        const inset = on && this.settings && this.settings.maxWidth;
-        linesEl.style.maxWidth = inset ? this.settings.maxWidth + 'px' : '';
-        linesEl.style.marginLeft = inset ? 'auto' : '';
-        linesEl.style.marginRight = inset ? 'auto' : '';
-      }
     },
 
     // 所见即所得下的 #锚点 跳转（TOC 链接 / 文中交叉引用）：目标标题在某个遮罩节点里，
@@ -4404,7 +4394,7 @@
         this.clearWysiwygMasks();
         if (this.viewMode !== 'wysiwyg') return;
         if (!cm.lineCount || cm.lineCount() === 0) return;
-        // 进入/停留在所见即所得：编辑器外壳按阅读模式对齐（去行号、maxWidth 居中）
+        // 进入/停留在所见即所得：编辑器外壳按阅读模式对齐（去行号；行留白由 CSS inset 变量驱动）
         this.applyWysiwygEditorChrome();
 
         // 全量预渲染：行数 ≤ 上限 → 整篇文档成为 CM 视口（所有行恒渲染 + 恒实测高度、

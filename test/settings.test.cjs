@@ -21,7 +21,7 @@ test('settings: defaultSettings 返回完整默认配置', async () => {
     assert.strictEqual(d.lineNumbers, true);
     assert.strictEqual(d.previewFontSize, 16);
     assert.strictEqual(d.lineHeight, 1.7);
-    assert.strictEqual(d.maxWidth, 0);
+    assert.ok(!('maxWidth' in d), 'maxWidth 设置项已移除（2026-12-15，并入正文边距）');
     assert.strictEqual(d.themeMode, 'light');
     assert.strictEqual(d.colorScheme, 'default');
     assert.strictEqual(d.defaultView, 'preview');
@@ -66,7 +66,17 @@ test('settings: loadSettings 合并已知字段并保留默认', async () => {
     assert.strictEqual(loaded.tabSize, 2);
     assert.strictEqual(loaded.themeMode, 'dark');
     assert.strictEqual(loaded.fontSize, 14, '未提供字段应保留默认');
-    assert.strictEqual(loaded.maxWidth, 0);
+  } finally { cleanup(w); }
+});
+
+test('settings: loadSettings 清理存量 maxWidth 旧键（设置项已移除）', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    // 旧版本存档里带 maxWidth: 1000 —— 加载后应被清掉，不再保留死数据
+    w.localStorage.setItem('tizumark-settings', JSON.stringify({ tabSize: 2, maxWidth: 1000 }));
+    const loaded = ed.loadSettings();
+    assert.ok(!('maxWidth' in loaded), '存量 maxWidth 应在 loadSettings 中清理');
+    assert.strictEqual(loaded.tabSize, 2, '其余字段不受清理影响');
   } finally { cleanup(w); }
 });
 
@@ -420,15 +430,19 @@ test('settings: applyCustomFonts 代码块字体为空时回退等宽默认', as
   } finally { cleanup(w); }
 });
 
-test('settings: applySettings 应用 maxWidth 与代码块选项', async () => {
+test('settings: applySettings 清理旧 maxWidth 残留并应用代码块选项', async () => {
   const { w, ed } = await makeEditor();
   try {
-    ed.settings.maxWidth = 800;
+    // 模拟旧版本升级：preview 上残留 max-width-active 内联样式，应用设置时应清掉
+    ed.preview.style.maxWidth = '800px';
+    ed.preview.style.margin = '0 auto';
+    ed.preview.classList.add('max-width-active');
     ed.settings.codeLineNumbers = true;
     ed.settings.codeWrap = true;
     await ed.applySettings();
-    assert.ok(ed.preview.classList.contains('max-width-active'), 'maxWidth>0 应加 max-width-active');
-    assert.strictEqual(ed.preview.style.maxWidth, '800px');
+    assert.strictEqual(ed.preview.style.maxWidth, '', '旧 maxWidth 内联样式应清理');
+    assert.strictEqual(ed.preview.style.margin, '', '旧居中 margin 应清理');
+    assert.ok(!ed.preview.classList.contains('max-width-active'), 'max-width-active 类应移除');
     assert.ok(ed.preview.classList.contains('code-line-numbers'));
     assert.ok(ed.preview.classList.contains('code-wrap'));
   } finally { cleanup(w); }
@@ -443,16 +457,6 @@ test('settings: applySettings 按 codeScroll 切换 code-no-scroll 类（关闭�
     ed.settings.codeScroll = true;
     await ed.applySettings();
     assert.ok(!ed.preview.classList.contains('code-no-scroll'), 'codeScroll=true 应移除 code-no-scroll（恢复滚动条行为）');
-  } finally { cleanup(w); }
-});
-
-test('settings: applySettings maxWidth=0 移除限制', async () => {
-  const { w, ed } = await makeEditor();
-  try {
-    ed.settings.maxWidth = 0;
-    await ed.applySettings();
-    assert.ok(!ed.preview.classList.contains('max-width-active'), 'maxWidth=0 不应有 max-width-active');
-    assert.strictEqual(ed.preview.style.maxWidth, '');
   } finally { cleanup(w); }
 });
 
@@ -551,7 +555,6 @@ test('settings: saveSettings→loadSettings 端到端一致（真往返）', asy
     ed.settings.tabSize = 2;
     ed.settings.themeMode = 'dark';
     ed.settings.colorScheme = 'nord';
-    ed.settings.maxWidth = 720;
     ed.settings.customFonts = [{ id: 'cf9', name: 'X', fileName: 'x.ttf', hash: 'h9' }];
     ed.saveSettings();
 
@@ -562,7 +565,7 @@ test('settings: saveSettings→loadSettings 端到端一致（真往返）', asy
     assert.strictEqual(loaded.tabSize, 2, '保存的 tabSize 应原样取回');
     assert.strictEqual(loaded.themeMode, 'dark');
     assert.strictEqual(loaded.colorScheme, 'nord');
-    assert.strictEqual(loaded.maxWidth, 720);
+    assert.ok(!('maxWidth' in loaded), 'maxWidth 旧键即使被写入存档也应被清理');
     assert.strictEqual(loaded.fontSize, 14, '未改动的字段应仍是默认');
     // customFonts 逐字段比较：JSON 往返后元素键序可能变化，deepStrictEqual 对键序敏感会误报
     assert.strictEqual(loaded.customFonts.length, 1, 'customFonts 应整组保留');
@@ -573,7 +576,7 @@ test('settings: saveSettings→loadSettings 端到端一致（真往返）', asy
     // 持久层内容应与内存一致
     const stored = JSON.parse(w.localStorage.getItem('tizumark-settings'));
     assert.strictEqual(stored.tabSize, 2);
-    assert.strictEqual(stored.maxWidth, 720);
+    assert.ok(!('maxWidth' in stored), 'maxWidth 旧键不应再写入存档');
   } finally { cleanup(w); }
 });
 
@@ -961,9 +964,8 @@ test('settings: 切换英文后设置对话框无残留中文（除字体预览�
     const tab = ed._selects && ed._selects.tabSize;
     assert.ok(tab, 'Tab 宽度 Select 组件实例应已创建');
     assert.deepStrictEqual([...tab._options].map(o => o.label), ['2 spaces', '4 spaces', '8 spaces']);
-    const mw = ed._selects && ed._selects.maxWidth;
-    assert.ok(mw, '最大宽度 Select 组件实例应已创建');
-    assert.strictEqual(mw._options[0].label, 'Unlimited');
+    // 最大宽度 Select 已随设置项移除（2026-12-15，并入正文边距）
+    assert.ok(!ed._selects.maxWidth, 'maxWidth Select 组件应已移除');
     // 遍历文本节点：除三个字体预览样例外不得含中文
     const leftovers = [];
     const walker = w.document.createTreeWalker(dlg, w.NodeFilter.SHOW_TEXT, null);
@@ -1249,6 +1251,71 @@ test('settings: applySettings 写入 UI字号与字重 CSS 变量（含动态加
   } finally { cleanup(w); }
 });
 
+test('settings: 默认正文边距 previewPadding=32（issue #112）', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    assert.strictEqual(ed.defaultSettings().previewPadding, 32, '正文边距默认 32px（=现状）');
+    // loadSettings 类型校验：数字字段保留
+    ed.settings = ed.defaultSettings();
+    assert.strictEqual(typeof ed.settings.previewPadding, 'number');
+  } finally { cleanup(w); }
+});
+
+test('settings: applySettings 写入正文边距 CSS 变量（issue #112）', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    ed.settings.previewPadding = 64;
+    await ed.applySettings();
+    const root = w.document.documentElement;
+    assert.strictEqual(root.style.getPropertyValue('--preview-padding').trim(), '64px', '正文边距应写入 :root');
+  } finally { cleanup(w); }
+});
+
+test('settings: styles.css 正文边距接线正确（issue #112）', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const root = require('./helpers/app-env.cjs').ROOT;
+  const css = fs.readFileSync(path.join(root, 'src', 'styles.css'), 'utf8');
+  // :root 定义 --preview-padding，且 --wysiwyg-line-inset 指向它（编辑态与阅读态统一联动）
+  assert.match(css, /--preview-padding:\s*32px;/, ':root 应定义 --preview-padding 默认 32px');
+  assert.match(css, /--wysiwyg-line-inset:\s*var\(--preview-padding,\s*32px\)/, '行留白变量应指向正文边距');
+  // 三处正文容器左右 padding 接入变量 + min() 封顶（窗口不够宽时边距自动收敛，正文最窄 480px 不塌陷）
+  const cap = 'min\\(var\\(--preview-padding, 32px\\), max\\(24px, calc\\(\\(100% - 480px\\) / 2\\)\\)\\)';
+  assert.match(css, new RegExp(`\\.editor-container\\.preview-mode \\.preview-content \\{ padding: 32px ${cap}; \\}`), '阅读态正文左右边距应带封顶');
+  assert.match(css, new RegExp(`\\.editor-container\\.wysiwyg-mode \\.preview-content \\{ padding: 32px ${cap}; \\}`), 'WYSIWYG 态正文左右边距应带封顶');
+  assert.match(css, /\.preview-content \{\s*flex: 1;\s*min-height: 0;\s*\/\*[^>]+\*\/\s*\/\*[^>]+\*\/\s*padding: 16px min\(var\(--preview-padding, 24px\), max\(24px, calc\(\(100% - 480px\) \/ 2\)\)\);/, '分屏态正文左右边距应带封顶');
+  // 保留所有 var(--wysiwyg-line-inset, 32px) 字面串——callout-edit-parity 等测试依赖它
+  const insetFallback = (css.match(/var\(--wysiwyg-line-inset, 32px\)/g) || []).length;
+  assert.ok(insetFallback >= 20, '应保留行留白 32px 回退字面串（原样未被批量替换）');
+});
+
+test('settings: 最大宽度设置项已移除、正文边距滑块扩程（issue #112 收敛）', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const root = require('./helpers/app-env.cjs').ROOT;
+  const html = fs.readFileSync(path.join(root, 'src', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'src', 'styles.css'), 'utf8');
+  const settingsSrc = fs.readFileSync(path.join(root, 'src', 'modules', 'settings.js'), 'utf8');
+  // UI：最大宽度行删除，正文边距滑块范围 16–800（大边距等效宽度限制）
+  assert.ok(!html.includes('set-max-width'), 'index.html 不应再有 set-max-width');
+  assert.match(html, /id="set-preview-padding" min="16" max="800" step="4"/, '正文边距滑块应扩程到 800');
+  // CSS：max-width-active 死规则删除
+  assert.ok(!css.includes('max-width-active'), 'styles.css 不应再有 max-width-active 规则');
+  // JS：maxWidth 引用清理（defaultSettings/Select/applySettings/i18n 词条）；
+  // 白名单仅允许三类清理代码行（注释已剥离，不参与匹配）
+  const allowed = new Set([
+    'delete merged.maxWidth;',
+    "this.preview.style.maxWidth = '';",
+    "this.preview.classList.remove('max-width-active');",
+  ]);
+  const codeLines = settingsSrc.split('\n')
+    .map((l) => l.replace(/\/\/.*$/, '').replace(/\/\*.*?\*\//g, '').trim())
+    .filter((l) => l && /maxWidth|max-width/.test(l) && !allowed.has(l));
+  assert.deepStrictEqual(codeLines, [], 'settings.js 除清理逻辑外不应再引用 maxWidth');
+  const i18nData = fs.readFileSync(path.join(root, 'src', 'modules', 'i18n-data.js'), 'utf8');
+  assert.ok(!/maxWidth|unlimited/.test(i18nData), 'i18n 词条 maxWidth/unlimited 应删除');
+});
+
 test('settings: 预览字重加粗联动封顶 900（基础600→加粗800）', async () => {
   const { w, ed } = await makeEditor();
   try {
@@ -1409,4 +1476,29 @@ test('settings: 对齐方式 i18n 词条三语齐备（标签 + 4 选项）', ()
   assert.strictEqual((data.match(/previewJustify: '/g) || []).length, 0, '旧 previewJustify 词条应已移除');
   const i18n = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'i18n.js'), 'utf8');
   assert.match(i18n, /setRowLabel\('set-preview-align', t\('previewAlign'\)\)/, 'applyLanguage 应接线 set-preview-align 标签');
+});
+
+test('settings: 正文边距 i18n 词条三语齐备 + 标签接线（issue #112）', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const data = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'i18n-data.js'), 'utf8');
+  assert.strictEqual((data.match(/previewPadding: '/g) || []).length, 3, 'zh/en/es 三语都应有 previewPadding 词条');
+  const i18n = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'i18n.js'), 'utf8');
+  assert.match(i18n, /setRowLabel\('set-preview-padding', t\('previewPadding'\)\)/, 'applyLanguage 应接线 set-preview-padding 标签');
+});
+
+test('settings: 标题栏加高与菜单边距接线（issue #112）', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const css = fs.readFileSync(path.join(require('./helpers/app-env.cjs').ROOT, 'src', 'styles.css'), 'utf8');
+  const toolbar = /\.toolbar \{[^}]*\}/.exec(css);
+  assert.ok(toolbar, '应存在 .toolbar 规则');
+  assert.match(toolbar[0], /padding:\s*0 12px/, '工具栏左右内边距应从 8px 加到 12px（菜单离边界更远）');
+  assert.match(toolbar[0], /height:\s*38px/, '工具栏高度应加到 38px');
+  assert.match(toolbar[0], /min-height:\s*38px/, '工具栏 min-height 同步 38px');
+  assert.match(toolbar[0], /max-height:\s*38px/, '工具栏 max-height 同步 38px');
+  const wb = /\.window-btn \{[^}]*\}/.exec(css);
+  assert.ok(wb && /height:\s*38px/.test(wb[0]), '窗口控制按钮高度应同步 38px');
+  const di = /\.dropdown-item \{[^}]*\}/.exec(css);
+  assert.ok(di && /padding:\s*8px 16px/.test(di[0]), '下拉菜单项内边距应加到 8px 16px');
 });

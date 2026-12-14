@@ -15,7 +15,6 @@
           codeFolding: true, // 源码模式按标题/围栏/长段落显示折叠箭头（可在设置里关闭）
           previewFontSize: 16,
           lineHeight: 1.7,
-          maxWidth: 0,
           themeMode: 'light',
           colorScheme: 'default',
           defaultView: 'preview',
@@ -74,6 +73,9 @@
           // 预览/编辑正文基础字重：300/400/500/600（严格小于加粗档 700），默认 400
           previewFontWeight: 400,
           editorFontWeight: 400,
+          // 正文左右边距（issue #112）：预览阅读态 padding + WYSIWYG 行留白统一由此变量驱动，
+          // 范围 16–96px，默认 32=现状；字号调大后可手动加大留白，避免正文贴窗口边缘
+          previewPadding: 32,
           customBgEnabled: false, // 自定义页面底色开关：开启时编辑+预览区用 customBgColor，文字按亮度反色
           customBgColor: '#f8f7f4', // 自定义底色（16 进制 RGB）
         };
@@ -107,6 +109,8 @@
             merged.previewAlign = saved && saved.previewJustify === true ? 'justify' : defaults.previewAlign;
           }
           delete merged.previewJustify;
+          // maxWidth 设置项移除（2026-12-15）：清理存量旧键，避免死数据随存档永久保留
+          delete merged.maxWidth;
           return merged;
         } catch {
           return defaults;
@@ -162,7 +166,6 @@
         document.getElementById('set-preview-font-size').value = s.previewFontSize;
         document.getElementById('preview-font-size-label').textContent = s.previewFontSize + 'px';
         if (this._selects && this._selects.lineHeight) this._selects.lineHeight.setValue(String(s.lineHeight), true);
-        if (this._selects && this._selects.maxWidth) this._selects.maxWidth.setValue(String(s.maxWidth), true);
         if (this._selects && this._selects.themeMode) this._selects.themeMode.setValue(s.themeMode, true);
         if (this._selects && this._selects.colorScheme) this._selects.colorScheme.setValue(s.colorScheme || 'default', true);
         // 三个字体 FontPicker 值同步（silent，不触发 onChange 递归）
@@ -193,6 +196,8 @@
         if (pfW) { pfW.value = s.previewFontWeight; document.getElementById('preview-font-weight-label').textContent = s.previewFontWeight; }
         const efW = document.getElementById('set-editor-font-weight');
         if (efW) { efW.value = s.editorFontWeight; document.getElementById('editor-font-weight-label').textContent = s.editorFontWeight; }
+        const pp = document.getElementById('set-preview-padding');
+        if (pp) { pp.value = s.previewPadding; document.getElementById('preview-padding-label').textContent = s.previewPadding + 'px'; }
         document.getElementById('settings-image-asset-path').value = s.imageAssetPath || 'assets';
         document.getElementById('set-clear-tabs-on-quit').checked = s.clearTabsOnQuit === true;
         document.getElementById('set-pdf-toc-enabled').checked = s.pdfTocEnabled !== false;
@@ -315,6 +320,16 @@
           });
           uiFs.addEventListener('change', (e) => {
             this.settings.uiFontSize = Number(e.target.value);
+          });
+        }
+        // 正文边距滑块（issue #112）：拖动只更新数值显示，点「应用/保存」后写 CSS 变量生效
+        const pp = document.getElementById('set-preview-padding');
+        if (pp) {
+          pp.addEventListener('input', (e) => {
+            document.getElementById('preview-padding-label').textContent = Number(e.target.value) + 'px';
+          });
+          pp.addEventListener('change', (e) => {
+            this.settings.previewPadding = Number(e.target.value);
           });
         }
         document.getElementById('set-scroll-sync').addEventListener('change', (e) => {
@@ -466,21 +481,9 @@
             onChange: (v) => { this.settings.lineHeight = Number(v); },
           });
         }
-        const mwHost = document.getElementById('set-max-width');
-        if (mwHost) {
-          this._selects.maxWidth = new Select(mwHost, {
-            value: String(this.settings.maxWidth),
-            t: this.t.bind(this),
-            ariaLabelKey: 'maxWidth',
-            optionsProvider: (t) => ([
-              { value: '0', label: t('unlimited') },
-              { value: '800', label: '800px' },
-              { value: '1000', label: '1000px' },
-              { value: '1200', label: '1200px' },
-            ]),
-            onChange: (v) => { this.settings.maxWidth = Number(v); },
-          });
-        }
+        // 「最大宽度」设置项已移除（2026-12-15，issue #112 收敛）：宽度效果由「正文边距」
+        // 大边距等效实现（--preview-padding 驱动，CSS 内建封顶防塌陷）；
+        // 存量 maxWidth 配置在 loadSettings 里清理。
         const dvHost = document.getElementById('set-default-view');
         if (dvHost) {
           this._selects.defaultView = new Select(dvHost, {
@@ -601,15 +604,11 @@
         this.preview.style.fontSize = s.previewFontSize + 'px';
         this.previewZoom = null; // 应用设置时回落到设置字号（与编辑器 tab.fontSize 重置一致）
         this.preview.style.lineHeight = String(s.lineHeight);
-        if (s.maxWidth) {
-          this.preview.style.maxWidth = s.maxWidth + 'px';
-          this.preview.style.margin = '0 auto';
-          this.preview.classList.add('max-width-active');
-        } else {
-          this.preview.style.maxWidth = '';
-          this.preview.style.margin = '';
-          this.preview.classList.remove('max-width-active');
-        }
+        // 「最大宽度」已移除（2026-12-15）：宽度限制由「正文边距」大边距等效实现，
+        // 旧 max-width-active 内联样式在升级后的首次应用里清掉，避免残留
+        this.preview.style.maxWidth = '';
+        this.preview.style.margin = '';
+        this.preview.classList.remove('max-width-active');
         this.preview.classList.toggle('code-line-numbers', s.codeLineNumbers);
         this.preview.classList.toggle('code-wrap', s.codeWrap);
         this.preview.classList.toggle('code-no-scroll', s.codeScroll === false);
@@ -634,6 +633,9 @@
         const root = document.documentElement;
         root.style.setProperty('--ui-font-size', s.uiFontSize + 'px');
         root.style.setProperty('--preview-weight', String(s.previewFontWeight));
+        // 正文边距（issue #112）：单一入口下发，styles.css 的 :root 把 --wysiwyg-line-inset
+        // 指向它，预览阅读态 padding 与各模式 WYSIWYG 行留白随之统一联动
+        root.style.setProperty('--preview-padding', s.previewPadding + 'px');
         // 加粗/标题字重随基础字重动态联动：基础 +200、封顶 900，保证始终比正文重一档（基础 600 → 加粗 800，对比明显）
         root.style.setProperty('--preview-bold-weight', String(Math.min(s.previewFontWeight + 200, 900)));
         // 编辑器（纯源码、无强调区分）直接套字重于 CodeMirror 包裹层，向下继承到各行

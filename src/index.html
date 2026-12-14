@@ -1127,10 +1127,6 @@
             <div id="set-line-height"></div>
           </div>
           <div class="settings-row">
-            <label>最大宽度</label>
-            <div id="set-max-width"></div>
-          </div>
-          <div class="settings-row">
             <label>代码块行号</label>
             <label class="toggle"><input type="checkbox" id="set-code-line-numbers"><span class="toggle-slider"></span></label>
           </div>
@@ -1141,6 +1137,13 @@
           <div class="settings-row">
             <label>对齐方式</label>
             <div id="set-preview-align"></div>
+          </div>
+          <div class="settings-row">
+            <label>正文边距</label>
+            <div style="display:flex;align-items:center;gap:8px">
+              <input type="range" id="set-preview-padding" min="16" max="800" step="4" value="32">
+              <span class="range-label" id="preview-padding-label">32px</span>
+            </div>
           </div>
           <div class="settings-row">
             <label>代码块滚动条</label>

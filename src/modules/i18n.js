@@ -122,7 +122,6 @@
         // 不能再以 set-font-size / set-preview-font-size 为锚点，否则会把「自定义字体」分组标题误改名）
         setSectionTitle('set-tab-size', t('editor'));
         setSectionTitle('set-line-height', t('previewSection'));
-        setRowLabel('set-max-width', t('maxWidth'));
         setSectionTitle('set-default-view', t('behavior'));
         setRowLabel('set-default-view', t('defaultView'));
         setRowLabel('set-scroll-sync', t('scrollSync'));
@@ -158,6 +157,7 @@
         setRowLabel('set-ui-font-size', t('uiFontSize'));
         setRowLabel('set-preview-font-weight', t('previewFontWeight'));
         setRowLabel('set-editor-font-weight', t('editorFontWeight'));
+        setRowLabel('set-preview-padding', t('previewPadding'));
         const softBreaksHint = document.querySelector('#setting-soft-breaks-hint .hint-text');
         if (softBreaksHint) softBreaksHint.textContent = t('softBreaksHint');
         const ctoqHint = document.querySelector('#setting-clear-tabs-on-quit-hint .hint-text');
@@ -528,7 +528,6 @@
         if (this._selects && this._selects.language) this._selects.language.applyI18n(t);
         if (this._selects && this._selects.tabSize) this._selects.tabSize.applyI18n(t);
         if (this._selects && this._selects.lineHeight) this._selects.lineHeight.applyI18n(t);
-        if (this._selects && this._selects.maxWidth) this._selects.maxWidth.applyI18n(t);
         if (this._selects && this._selects.defaultView) this._selects.defaultView.applyI18n(t);
         if (this._selects && this._selects.closeAction) this._selects.closeAction.applyI18n(t);
         if (this._selects && this._selects.imageInsertMode) this._selects.imageInsertMode.applyI18n(t);

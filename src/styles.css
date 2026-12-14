@@ -42,6 +42,14 @@
   /* 预览正文基础字重；更强字重用于 **加粗**/strong/b 与各级标题，随基础字重动态联动（见 app.js） */
   --preview-weight: 400;
   --preview-bold-weight: 700;
+  /* 正文左右边距（issue #112）：由设置面板「正文边距」滑块写入 :root（16–800px，默认 32）。
+     「最大宽度」设置项已并入（2026-12-15）：调大边距即等效限制正文宽度——宽窗口下两侧
+     留白对称增大；使用处（下方三处 padding）用 min() 内建封顶（窗口不够宽时边距自动收敛，
+     保证正文最窄 480px 不塌陷）。
+     --wysiwyg-line-inset 指向它，让 WYSIWYG 行留白与阅读态 padding 统一联动；下方所有
+     var(--wysiwyg-line-inset, 32px) 的 32px 回退字面串保留（无此变量时的安全兜底 + 测试锚点）。 */
+  --preview-padding: 32px;
+  --wysiwyg-line-inset: var(--preview-padding, 32px);
 }
 
 /* ========== 默认（浅色） ========== */
@@ -510,10 +518,11 @@ body {
 .toolbar {
   display: flex;
   align-items: center;
-  padding: 0 8px;
-  height: 30px;
-  min-height: 30px;
-  max-height: 30px;
+  /* issue #112：标题栏加高、菜单离边界更远；高度三处联动，胶囊垂直居中自动适配 */
+  padding: 0 12px;
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
   border-bottom: 1px solid var(--border-color);
   -webkit-app-region: drag;
   position: relative;
@@ -766,7 +775,7 @@ body {
 
 .window-btn {
   width: 32px;
-  height: 30px;
+  height: 38px;
   border: none;
   background: transparent;
   color: var(--text-primary);
@@ -977,7 +986,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 8px 16px;
   font-size: calc(var(--ui-font-size) * 0.9231);
   color: var(--text-primary);
   cursor: pointer;
@@ -2353,7 +2362,9 @@ body.is-resizing-row .outline-sidebar { transition: none !important; }
 .preview-content {
   flex: 1;
   min-height: 0;
-  padding: 16px 24px;
+  /* 正文边距（issue #112）：左右由 --preview-padding 驱动；回退 24=分屏态原值 */
+  /* 左右边距封顶：min(设定边距, 保内容最窄 480px 所允许的最大边距)，窗口过窄时自动收敛 */
+  padding: 16px min(var(--preview-padding, 24px), max(24px, calc((100% - 480px) / 2)));
   overflow-y: auto;
   background-color: var(--preview-bg);
   font-family: var(--font-preview);
@@ -2458,12 +2469,6 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
 }
 
 .large-file-banner-dont-remind:hover { background: rgba(255, 255, 255, 0.2); }
-
-.preview-content.max-width-active {
-  flex: none;
-  width: 100%;
-  height: 100%;
-}
 
 .scroll-top-btn {
   position: absolute;
@@ -3387,14 +3392,17 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
 .editor-container.preview-mode .editor-pane,
 .editor-container.preview-mode .resizer { display: none; }
 .editor-container.preview-mode .preview-pane { flex: 1; }
-.editor-container.preview-mode .preview-content { padding: 32px; }
+/* 正文边距（issue #112）：左右由 --preview-padding 驱动（默认 32=现状），上下保持 32 */
+/* 左右边距封顶：min(设定边距, (100%-480px)/2)，窗口不够宽时边距自动收敛、正文不塌陷 */
+.editor-container.preview-mode .preview-content { padding: 32px min(var(--preview-padding, 32px), max(24px, calc((100% - 480px) / 2))); }
 
 /* 所见即所得（Typora 式）：编辑器与预览同屏，渲染层盖在文本层之上。
    阶段1 已建立容器态 + 块级遮罩（光标所在块显源码、其余块显示渲染结果）。 */
 .editor-container.wysiwyg-mode .resizer { display: none; }
 .editor-container.wysiwyg-mode .editor-pane { flex: 1 1 100%; min-width: 0; }
 .editor-container.wysiwyg-mode .preview-pane { display: none; }
-.editor-container.wysiwyg-mode .preview-content { padding: 32px; }
+/* 正文边距（issue #112）：左右由 --preview-padding 驱动（默认 32=现状），上下保持 32 */
+.editor-container.wysiwyg-mode .preview-content { padding: 32px min(var(--preview-padding, 32px), max(24px, calc((100% - 480px) / 2))); }
 /* 水平边距与阅读模式一致：阅读模式 #preview 是 padding:32px（preview-mode 规则），
    所见即所得的内容流在 CM 行里，给每行（源码态 + 遮罩态）同样的 32px 左右留白，
    两种状态切换时内容不水平跳动。 */
