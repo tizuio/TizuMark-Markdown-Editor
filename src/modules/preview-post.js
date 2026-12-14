@@ -133,13 +133,12 @@ function protectUnpairedDollar(text) {
         if (close !== -1 &&
             !(closePrevIsSpace && !looksLikeMath(inner)) &&
             !/[\n\r]/.test(inner) &&
-            // | 在 inner 内紧邻空白（^|\s \|(?:\s|$)）才是表格列分隔符形态；
-            // 紧邻非空白（如 P(A|B)、k|z）是合法数学符号。
-            // 修复：只检查 inner 内部的 | 紧邻空白，不再去 $ 前后整个文本里找 |，
-            // 否则相邻多个含 | 的合法公式（如 $F\hat{x}_{k-1|k-1}$ $\hat{x}_{k|k-1}=...$）
-            // 会因为下一个公式的 | 误把前一个 reject、成对公式被错误包成 ignore span，
-            // 导致 KaTeX 跳过 → 预览里只剩 $...$ 源码。
-            !/(?:^|\s)\|(?:\s|$)/.test(inner) &&
+            // | 在 inner 内紧邻空白（^|\s \|(?:\s|$)）才可能是表格列分隔符形态，
+            // 但 DOM 阶段单元格已是独立文本节点，节点内不存在分隔符——只有该节点在
+            // 公式之外还出现 |（畸形表格行整行落到一个文本节点）才保守跳过；
+            // 否则段落里的 p(x | z)、单元格里的 p(x | z) 会被误杀成 katex-ignore。
+            !(/(?:^|\s)\|(?:\s|$)/.test(inner) &&
+              (text.slice(0, i).includes('|') || text.slice(close + 1).includes('|'))) &&
             (close + 1 >= n || text[close + 1] !== '$')) {
           out += text.substring(i, close + 1);
           i = close + 1;

@@ -100,3 +100,15 @@ test('带空格但为短英文词的 $...$ 仍被包 ignore span', async () => {
   assert.ok(r.includes('<span class="katex-ignore">$</span>'), '短英文词不应被当公式');
   assert.ok(!r.includes('$ or $'), '不应保留完整配对');
 });
+
+// ===== 行内公式内「 | 」两侧带空格（用户复现：KF 文档目标行只剩源码）=====
+
+test('段落中含 " | " 的条件概率公式保留不包裹（不再误判表格分隔符）', async () => {
+  const s = ':求 $p(x_k | z_{1:k-1})$(没有 $k$ 时刻观测时,$x_k$ 的分布)。';
+  assert.strictEqual(protectUnpairedDollar(s), s, '公式外无 | 时应放行，交给 KaTeX 渲染');
+});
+
+test('单元格独立文本节点内的 " | " 公式保留不包裹', async () => {
+  const s = '$p(x_k | z_{1:k-1})$';
+  assert.strictEqual(protectUnpairedDollar(s), s, 'DOM 阶段单元格内不存在列分隔符，应放行');
+});

@@ -96,6 +96,21 @@ test('行内 $...$ 含 | > ｜ 原样保留供 KaTeX 渲染', async () => {
   }
 });
 
+// 行内公式内「 | 」两侧带空格：段落是合法条件概率，表格行才可能是列分隔符。
+test('段落中带空格竖线的条件概率公式不被当表格分隔符', async () => {
+  const md = '**目标**:求 $p(x_k | z_{1:k-1})$(没有 $k$ 时刻观测时,$x_k$ 的分布)。';
+  const html = renderMarkdown(md, { softBreaks: false });
+  assert.ok(html.includes('$p(x_k | z_{1:k-1})$'), '公式应完整保留为字面量供 KaTeX 渲染');
+  assert.ok(html.includes('没有 $k$ 时刻观测时'), '后续文本不应被吞');
+});
+
+test('表格行内未转义的 | 仍按列分隔处理（结构优先）', async () => {
+  const md = '| 量 | 说明 |\n| --- | --- |\n| $p(x_k | z)$ | 条件 |';
+  const html = renderMarkdown(md, { softBreaks: false });
+  assert.ok(html.includes('<table'), '仍渲染为表格');
+  assert.strictEqual((html.match(/<td/g) || []).length, 2, '列分隔符不被公式吞掉，仍切成 2 格');
+});
+
 test('代码块/反引号内 $ 不处理', async () => {
   const md = [
     '```',
