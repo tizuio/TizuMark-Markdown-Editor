@@ -265,6 +265,30 @@ function applyTizuMarkCm5Patches() {
       from: 'refresh: methodOp(function() {\n        var oldHeight = this.display.cachedTextHeight;\n        regChange(this);',
       to: 'refresh: methodOp(function() {\n        var oldHeight = this.display.cachedTextHeight;\n        // TizuMark 补丁（2026-10-21 WYSIWYG 不跳顶）：浏览器原生滚动锚定会在视口上方内容高度变化时\n        // （遮罩占位缩放等，CM 操作之外）移动真实滚动条，而 doc.scrollTop 只在操作结束才同步；\n        // 按陈旧 doc 值做 pending 重断言会把已被修正的实际位置改回，上层 delta 补偿再二次计入\n        // （harness 实测 TOC 占位窗口内真实滚动 3161 vs doc.scrollTop 2570，最终 1182px 过冲）。\n        // 与 endOperation_finish 的同步方向一致：以真实当前滚动为准。\n        if (this.display.wrapper.offsetHeight) { this.doc.scrollTop = this.display.scroller.scrollTop; }\n        regChange(this);',
     },
+    {
+      // GitHub issue #58（2026-12-14）：中文 IME 组合期内第一次敲空格无法上屏，
+      // 需重新拼音再敲一次才行。
+      // 根因：CM5 onFocus 的 webkit 20ms 延迟 reset（codemirror.js L3366）在首次
+      // 聚焦后落在拼音组合中途 → ContentEditableInput.reset() → forceCompositionEnd()
+      // （L9184-9191：composing=null + updateFromDOM + blur/focus）把组合强行提交，
+      // 空格那一下的选字通道已被打断；第二次输入编辑器已聚焦不再走 onFocus，故正常。
+      // 修法：reset() 在 composing 期直接跳过（不 forceCompositionEnd）。上屏文本仍由
+      // compositionend 后的 'input' 事件 → readFromDOMSoon 正常读进模型；项目应用层
+      // editor-core.js 的 compositionend 钩子另有 _wysiwygImeFlushDOM 立即读 DOM 兜底，
+      // 故跳过不会丢字。守卫放在 reset() 层覆盖 onFocus 20ms timer 与其他 reset 调用点
+      // （ensurePolled 等需要强制结束的通道直接调 forceCompositionEnd，不受影响）。
+      name: 'reset() 组合期跳过（issue #58 首次拼音敲空格上屏失败修复）',
+      marker: '// TizuMark 补丁（2026-12-14 issue #58）：组合期内 reset 会走 forceCompositionEnd',
+      from: 'ContentEditableInput.prototype.reset = function () {\n    this.forceCompositionEnd();\n  };',
+      to: 'ContentEditableInput.prototype.reset = function () {\n'
+        + '    // TizuMark 补丁（2026-12-14 issue #58）：组合期内 reset 会走 forceCompositionEnd\n'
+        + '    // 的 blur+focus 强制提交拼音，导致首次敲空格无法选字上屏（第二次输入因编辑器\n'
+        + '    // 已聚焦、不再触发 onFocus 才正常）。组合期跳过；上屏文本由 compositionend\n'
+        + '    // 后的 input 事件 → readFromDOMSoon 正常读进模型，应用层 flush 兜底，不丢字。\n'
+        + '    if (this.composing) return;\n'
+        + '    this.forceCompositionEnd();\n'
+        + '  };',
+    },
   ];
   let bad = 0;
   for (const p of patches) {

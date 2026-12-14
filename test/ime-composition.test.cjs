@@ -33,6 +33,20 @@ dom.window.Range.prototype.getClientRects = () => [rect()];
 
 const CodeMirror = require('codemirror');
 
+// vendor 版 CM（补丁落点）：ensure-vendor 从 node_modules 再生后再打本地补丁，
+// issue #58 的 reset() 组合期守卫只存在于 vendor 产物里，故本组用例必须读 vendor。
+// 同一 jsdom 全局下用 Function 注入 module/exports 加载 UMD 包，避免 require 缓存拿到无补丁版。
+const fs = require('node:fs');
+const path = require('node:path');
+function loadVendoredCodeMirror() {
+  const file = path.join(__dirname, '..', 'src', 'lib', 'codemirror', 'codemirror.js');
+  const code = fs.readFileSync(file, 'utf8');
+  const mod = { exports: {} };
+  new Function('module', 'exports', code)(mod, mod.exports);
+  return mod.exports;
+}
+const VendorCM = loadVendoredCodeMirror();
+
 // ── 辅助：创建 CM 实例 ──────────────────────────────────────────
 function createEditor() {
   const cm = CodeMirror(document.getElementById('editor-wrapper'), {
@@ -89,9 +103,52 @@ const results = [];
   results.push(['连续 10 次 compositionstart 不触发滚动', cm._scrollCalls.length === 0]);
 }
 
+// ── issue #58：vendor CM reset() 组合期跳过 ────────────────────────
+// 根因：onFocus 的 20ms reset → forceCompositionEnd（blur+focus）在首次拼音
+// 组合中途强行提交，第一次敲空格无法选字上屏。补丁打在 vendor 产物上。
+{
+  const vcm = VendorCM(document.getElementById('editor-wrapper'), {
+    value: 'ime58', inputStyle: 'contenteditable',
+  });
+  const input = vcm.display.input;
+  let forceCalls = 0;
+  const origForce = input.forceCompositionEnd;
+  input.forceCompositionEnd = function () { forceCalls++; return origForce.call(this); };
+
+  // T5: 组合期 reset 不打断 composition
+  input.composing = { data: 'ni', done: false };
+  input.reset(true);
+  results.push(['issue#58 组合期 reset 跳过 forceCompositionEnd', forceCalls === 0]);
+
+  // T6: 非组合期 reset 行为不变（仍强制结束/同步）
+  input.composing = null;
+  input.reset(true);
+  results.push(['issue#58 非组合期 reset 仍正常 forceCompositionEnd', forceCalls === 1]);
+
+  // T7: 模拟 onFocus 20ms 延迟 reset 落在组合期——同样跳过
+  input.composing = { data: 'ni', done: false };
+  vcm.display.input.reset(true);
+  results.push(['issue#58 onFocus 延迟 reset 落在组合期同样跳过', forceCalls === 1]);
+
+  // T8: 补丁确实在 vendor 产物里（防止 ensure-vendor 未跑导致假绿）
+  const vendorFile = path.join(__dirname, '..', 'src', 'lib', 'codemirror', 'codemirror.js');
+  const vendorCode = fs.readFileSync(vendorFile, 'utf8');
+  results.push([
+    'issue#58 vendor 补丁就位',
+    vendorCode.includes('TizuMark 补丁（2026-12-14 issue #58）')
+      && /ContentEditableInput\.prototype\.reset = function \(\) \{\s*\/\/[^\n]*issue #58[\s\S]{0,400}?if \(this\.composing\) return;/.test(vendorCode),
+  ]);
+}
+
 // ── 输出 ───────────────────────────────────────────────────────────
 test('IME compositionstart 不触发滚动（回归）', async () => {
-  results.forEach(([name, pass]) => {
+  results.slice(0, 4).forEach(([name, pass]) => {
+    assert.ok(pass, name);
+  });
+});
+
+test('issue #58：IME 组合期内 CM5 reset 不打断拼音（回归）', async () => {
+  results.slice(4).forEach(([name, pass]) => {
     assert.ok(pass, name);
   });
 });
