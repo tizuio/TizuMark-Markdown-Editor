@@ -88,8 +88,25 @@ test('全局快捷键：Ctrl+H 不会在编辑器内被 CM 默认行为截胡（
   });
 });
 
-test('全局快捷键：真实输入区派发（contenteditable）+ 捕获阶段拦截', async () => {
+// 菜单里一直写着 Ctrl+R，但此前从未在快捷键表登记（按了没有任何反应）。
+test('全局快捷键：Ctrl+R 重新加载当前文件', async () => {
   const { w } = await buildEnv({ captureInitErr: true });
+  await waitForEditor(w);
+  const ed = w.editor;
+  await ed.addTab('r.md', '内容', 'C:/t/r.md');
+  let calls = 0;
+  ed.reloadFile = () => { calls++; };
+  const inner = ed.cm.getWrapperElement().querySelector('.CodeMirror-code') || ed.cm.getWrapperElement();
+  ed.cm.focus();
+  assert.strictEqual(ed.shortcuts.reloadFile.key, 'Ctrl+R', '默认快捷键应登记 Ctrl+R');
+  dispatchKey(w, inner, 'r', 'KeyR', 82, { ctrl: true });
+  assert.strictEqual(calls, 1, 'Ctrl+R 应触发一次 reloadFile');
+  assert.strictEqual(ed.cm.getOption('extraKeys')['Ctrl-R'], false,
+    'CM extraKeys 中 Ctrl-R 应禁用默认行为，由 document 捕获阶段统一派发');
+  cleanup(w);
+});
+
+test('全局快捷键：真实输入区派发（contenteditable）+ 捕获阶段拦截', async () => {  const { w } = await buildEnv({ captureInitErr: true });
   return withEditorReady(w, 400, () => {
     const ed = w.editor;
     const cm = ed.cm;
