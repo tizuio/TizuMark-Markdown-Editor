@@ -135,6 +135,50 @@ test('viewmode: 纯预览模式下 toggleCollapse 不生效', async () => {
   } finally { cleanup(w); }
 });
 
+// issue #105（2026-12-14）：折叠预览栏后正文跳到固定错位——旧代码回写原始
+// scrollTop 像素，宽度变化重排后映射不到同一行。改为按阅读锚点还原。
+test('viewmode: toggleCollapse 折叠按行锚点还原（issue #105）', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    ed.setViewMode('edit');
+    const container = w.document.querySelector('.editor-container');
+    const fakeAnchor = { line: 42, text: '锚点行', previewLine: 43, previewOffset: -10, previewTop: 500, left: 0, offset: 5 };
+    let captured = 0, applied = 0, pixelFallback = 0;
+    ed._captureReadingAnchor = () => { captured++; return fakeAnchor; };
+    ed._applyReadingAnchor = (a) => { applied++; assert.strictEqual(a, fakeAnchor, '应按采集到的锚点还原'); };
+    ed._restorePreviewAnchor = () => {};
+    const previewPane = w.document.getElementById('preview-pane');
+    const origSet = Object.getOwnPropertyDescriptor(w.HTMLElement.prototype, 'scrollTop') || {};
+    // 兜底像素回写路径不应被走到（否则说明锚点分支没生效）
+    try {
+      Object.defineProperty(previewPane, 'scrollTop', {
+        configurable: true,
+        get: () => 0,
+        set: () => { pixelFallback++; },
+      });
+    } catch (_) { /* jsdom 不允许则跳过像素断言 */ }
+
+    ed.toggleCollapse('preview');
+    assert.ok(container.classList.contains('preview-collapsed'), '应折叠预览');
+    assert.strictEqual(captured, 1, '折叠前应采集一次阅读锚点');
+    // 280ms 兜底 doRefresh 触发还原
+    await delay(360);
+    assert.strictEqual(applied, 1, '终态应按锚点还原一次');
+    assert.strictEqual(pixelFallback, 0, '有锚点时不应走像素回写兜底');
+
+    // 快速连点：新轮 seq 作废旧轮（旧轮兜底定时器被 clearTimeout），
+    // 只有最终一轮的 doRefresh 落地——避免旧锚点恢复把新布局位置抢回去。
+    const before = applied;
+    ed.toggleCollapse('preview'); // 展开
+    ed.toggleCollapse('preview'); // 再折叠
+    await delay(360);
+    assert.strictEqual(applied, before + 1, '快速连点只有最终一轮还原，陈旧轮次被 seq 作废');
+    if (origSet.configurable) {
+      try { Object.defineProperty(previewPane, 'scrollTop', origSet); } catch (_) {}
+    }
+  } finally { cleanup(w); }
+});
+
 // 用户反馈（2026-10-24）：三模式切换的白色胶囊与工具栏上下横线紧贴，看起来像被切掉。
 // 几何口径（真机实测）：.toolbar height 30 - 1px border-bottom = 内容区 29px；
 // 胶囊高 = tab 内容高 + tab 上下内边距 2*2 + 胶囊上下内边距 2*2（方案 A 起已无描边）。

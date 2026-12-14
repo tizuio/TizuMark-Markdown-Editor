@@ -611,7 +611,14 @@
           this.setStatus(this.t('collapseHint'));
           return;
         }
-  
+
+        // issue #105：折叠改变可见宽度 → lineWrapping 重排 → 同一 scrollTop 像素
+        // 落到不同源码行，旧代码回写点击瞬间的原始像素，导致收起/展开各自固定错位。
+        // 折叠前采集宽度无关的阅读锚点（视口顶源码行 + 行内偏移 + 预览 data-source-line），
+        // 终态按锚点还原。与 toggleSplitOrientation / reloadFile 同口径。
+        const anchor = typeof this._captureReadingAnchor === 'function'
+          ? this._captureReadingAnchor() : null;
+
         this._canScroll.editor = false;
         this._canScroll.preview = false;
   
@@ -634,25 +641,34 @@
         // 图标/title/激活态统一由状态机按「方向 × 折叠态」同步（方向类在 splitRow 上）
         this._syncFoldButtons();
   
+        // 快速连点防重：seq 作废陈旧轮次（旧轮的 280ms 兜底不能覆盖新一论的锚点恢复）
+        const seq = (this._collapseRestoreSeq = (this._collapseRestoreSeq || 0) + 1);
+        clearTimeout(this._collapseRestoreTimer);
         let restored = false;
         const doRefresh = () => {
-          if (restored) return;
+          if (restored || seq !== this._collapseRestoreSeq) return;
           restored = true;
           // 展开时内联 flex/宽高已被清空，按 settings 比例重算（纵向像素高度必须重给，否则双栏塌 0）；
           // 折叠态下该函数内部守卫直接返回，无副作用
           this.applyPreviewPaneWidth();
           this.cm.refresh();
-          this.preview.scrollTop = previewScrollTop;
+          // #105：按锚点还原替代原像素回写。_applyReadingAnchor 内含 canScroll 双锁、
+          // 120ms×N 轮收敛（应对过渡期中间宽度/遮罩重排）和 rAF 恢复滚动同步；
+          // _restorePreviewAnchor 同步预览侧 data-source-line。折叠态预览宽度 0，
+          // 锚点元素的补偿在展开后仍按同一源码行定位，不会落到旧像素。
+          if (anchor) {
+            this._applyReadingAnchor(anchor);
+          } else {
+            this.preview.scrollTop = previewScrollTop;
+            requestAnimationFrame(() => { this._resumeScroll(); });
+          }
           this.updateSideButtons();
-          requestAnimationFrame(() => {
-            this._resumeScroll();
-          });
         };
         const targetPane = pane === 'editor' ? editorPane : previewPane;
         targetPane.addEventListener('transitionend', (e) => {
           if (e.propertyName === 'flex') doRefresh();
         }, { once: true });
-        setTimeout(doRefresh, 280);
+        this._collapseRestoreTimer = setTimeout(doRefresh, 280);
       },
       async openUserGuide() {
         const lang = (this.settings && this.settings.language) || 'zh';
