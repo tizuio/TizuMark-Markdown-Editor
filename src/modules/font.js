@@ -154,6 +154,14 @@
         const userFont = this._fontFamilyFor(this.settings.previewFont);
         return `${userFont || EXPORT_FALLBACK_SANS}, ${EXPORT_CJK_FONT_TAIL}, sans-serif`;
       },
+      // PDF 导出代码块字体链（2026-12-15）：打印路径只搬 innerHTML，预览容器上以行内
+      // 样式挂载的 --font-code-preview（applyCustomFonts）不会跟过去，代码块会悄悄回退
+      // --font-mono 默认链（用户设置的代码字体失效、导出后字体变了）。两条打印路径
+      // （export.js 的 printStyle 主路径 / _buildPdfPrintFrameHtml 回退帧）都必须用此值
+      // 显式重注入。口径与上方预览注入一致：未设置 → var(--font-mono)。
+      _exportPdfCodeFontStack() {
+        return this._fontFamilyFor(this.settings.codeFont) || 'var(--font-mono)';
+      },
       applyCustomFonts() {
         const ef = this._fontFamilyFor(this.settings.editorFont);
         this.cm.getWrapperElement().style.fontFamily = ef;

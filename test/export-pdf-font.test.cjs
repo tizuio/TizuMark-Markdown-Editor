@@ -8,7 +8,10 @@
 //   1. 打印帧 .preview-content 的字体链 = 用户预览字体 + TrueType 中文字体尾链 + sans-serif；
 //   2. 用户设置/自定义字体必须排在链首，不能被硬编码整链顶掉；
 //   3. 尾链只含 TrueType 中文字体，禁止 Noto / Source Han / PingFang SC；
-//   4. 正文字体不得污染代码字体（pre/code 仍走 --font-code-preview）。
+//   4. 正文字体不得污染代码字体（pre/code 仍走 --font-code-preview）；
+//   5. 代码块字体必须显式重注入两条打印路径（2026-12-15）：打印态只搬 innerHTML，
+//      预览容器行内 --font-code-preview 丢失 → 代码块回退 --font-mono 默认链，
+//      用户设置的代码字体在 PDF 里失效（主路径 printStyle + 回退帧 printCSS）。
 
 const { withEditor } = require('./helpers/app-env.cjs');
 const test = require('node:test');
@@ -159,4 +162,72 @@ test('exportPDF: 正文字体不污染代码字体（pre/code 仍走 --font-code
     /\.preview-content pre code[\s\S]*?var\(--font-code-preview\)[^;]*!important/.test(css),
     'styles.css 应仍含 .preview-content pre code { ... var(--font-code-preview) ... !important ... }',
   );
+});
+
+test('exportPDF: 代码字体链口径与预览一致（未设置→var(--font-mono)；系统字体/自定义字体链首）', async () => {
+  await withEditor({}, async (w, ed) => {
+    // 未设置：回退 var(--font-mono)（与 applyCustomFonts 的预览注入口径一致）
+    ed.settings.codeFont = '';
+    assert.strictEqual(
+      ed._exportPdfCodeFontStack(), 'var(--font-mono)',
+      '未设置代码字体时应回退 var(--font-mono)',
+    );
+    // 系统字体：加引号链首
+    ed.settings.codeFont = 'Consolas';
+    assert.strictEqual(
+      ed._exportPdfCodeFontStack(), '"Consolas"',
+      '系统代码字体应加引号输出',
+    );
+    // 自定义字体：tizumark-custom-{id} 链首
+    ed.settings.customFonts = [{ id: 'code1', name: 'MyCode', fileName: 'c.ttf', hash: 'h' }];
+    ed.settings.codeFont = 'code1';
+    assert.strictEqual(
+      ed._exportPdfCodeFontStack(), "'tizumark-custom-code1'",
+      '自定义代码字体应输出 tizumark-custom-{id}',
+    );
+  });
+});
+
+test('exportPDF: 主路径 printStyle 重注入 --font-code-preview（用户代码字体不被默认链顶掉）', async () => {
+  await withEditor({ invokeImpl: (cmd) => (cmd === 'plugin:dialog|save' ? '/tmp/out.pdf' : null) }, async (w, ed) => {
+    ed.settings.codeFont = 'Consolas';
+    let printed = false, printStyleText = null;
+    w.TauriApi.printToPdf = async () => {
+      printed = true;
+      const style = w.document.getElementById('tm-pdf-print-style');
+      printStyleText = style ? style.textContent : null;
+    };
+    ed.showConfirmDialog = async () => true;
+    ed.activeTab.name = 'NOTE.md';
+    ed.activeTab.filePath = '/docs/note.md';
+    ed.preview.innerHTML = '<pre><code>const a = 1;</code></pre>';
+    await ed.exportPDF();
+    assert.ok(printed, 'PrintToPdf 未被调用');
+    assert.ok(printStyleText !== null, '打印样式缺失');
+    assert.ok(
+      /#pdf-print-root\s*\{\s*--font-code-preview:\s*"Consolas";?\s*\}/.test(printStyleText),
+      `printStyle 应含 #pdf-print-root { --font-code-preview: "Consolas" }，实际：${printStyleText}`,
+    );
+  });
+});
+
+test('exportPDF: 回退打印帧 printCSS 重注入 --font-code-preview', async () => {
+  await withEditor({ invokeImpl: (cmd) => (cmd === 'plugin:dialog|save' ? '/tmp/out.pdf' : null) }, async (w, ed) => {
+    ed.settings.codeFont = 'Consolas';
+    // jsdom 的 UA 走「按支持处理」分支，须显式打掉能力检测才能进系统打印回退
+    ed._supportsPrintToPdf = () => false;
+    const { captured, restore } = capturePdfIframe(w);
+    try {
+      await runExportPdf(w, ed);
+      assert.ok(captured.length > 0, '回退路径未创建打印 iframe');
+      const doc = captured[0].srcdoc || '';
+      assert.ok(doc.length > 0, '打印帧 srcdoc 为空');
+      assert.ok(
+        /\.preview-content\s*\{\s*--font-code-preview:\s*"Consolas";?\s*\}/.test(doc),
+        '回退帧 printCSS 应含 .preview-content { --font-code-preview: "Consolas" }',
+      );
+    } finally {
+      restore();
+    }
+  });
 });

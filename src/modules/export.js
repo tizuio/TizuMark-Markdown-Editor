@@ -1966,6 +1966,10 @@
        暗色主题已由 data-theme=light 强制亮色。 */
     html.pdf-printing, html.pdf-printing body { background: #fff !important; }
     #pdf-print-root { background: #fff !important; }
+    /* 代码块字体重注入（2026-12-15）：预览的 --font-code-preview 挂在 preview 容器行内
+       样式上，打印态只搬 innerHTML，变量丢失 → 代码块回退 --font-mono 默认链（用户
+       设置的代码字体失效）。此处按 settings.codeFont 重注入，口径见 _exportPdfCodeFontStack。 */
+    #pdf-print-root { --font-code-preview: ${this._exportPdfCodeFontStack()}; }
     /* 关键：body 有 transition: background-color .3s ease（styles.css body 规则）——强制
        亮色/白底后颜色是**渐变过渡**，实测 300ms 才到白；PrintToPdf 在类翻转后约 100ms
        快照，会把**过渡中的灰色**印进 PDF（真机 timeline 实测：45ms 间隔采样
@@ -2169,6 +2173,9 @@
     @page { margin: 1.5cm; }
     html, body { margin: 0 !important; padding: 0 !important; background: white !important; color-scheme: light !important; }
     .preview-content { max-width: 680px !important; margin: 0 auto !important; padding: 16px 24px !important; font-family: ${this._exportPdfFontStack()} !important; background: #fff !important; } /* 白纸语义：钉死纯白，nord 等方案的灰紫 --preview-bg 不得漏进来（2026-10-26） */
+    /* 代码块字体重注入（2026-12-15）：独立打印帧取 clone.innerHTML，预览容器行内
+       --font-code-preview 丢失，须按 settings.codeFont 显式重声明（同主路径口径） */
+    .preview-content { --font-code-preview: ${this._exportPdfCodeFontStack()}; }
     ${this._exportExpandRules('.preview-content')}
     .preview-content pre code.hljs,
     .preview-content pre .hljs { background: transparent !important; padding: 12px 16px !important; }
