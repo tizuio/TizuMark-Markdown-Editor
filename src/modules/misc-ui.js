@@ -458,11 +458,30 @@
       },
       initInsertDialogs() {
         // Insert Link dialog
+        // 协议下拉（2026-12-16 用户要求）：http/https 前缀做成下拉框，输入框只填域名/IP/路径。
+        // 选项 label 即字面前缀（无需 i18n）；fallback 'https://' 兜底 mock 环境。
+        const schemeHost = document.getElementById('insert-link-scheme');
+        if (schemeHost) {
+          this._linkSchemeSelect = new Select(schemeHost, {
+            value: 'https://',
+            t: this.t.bind(this),
+            ariaLabelKey: 'linkUrl',
+            optionsProvider: () => ([
+              { value: 'https://', label: 'https://' },
+              { value: 'http://', label: 'http://' },
+            ]),
+          });
+        }
         document.getElementById('insert-link-ok').addEventListener('click', () => {
           const text = document.getElementById('insert-link-text').value.trim();
-          const url = document.getElementById('insert-link-url').value.trim();
-          if (!url) return;
-          const linkText = this.escapeMdText(text || url);
+          const rawUrl = document.getElementById('insert-link-url').value.trim();
+          if (!rawUrl) return;
+          // 用户已自带协议（粘贴完整 URL / mailto: 等）原样使用，避免双前缀；
+          // 否则拼上所选协议前缀
+          const url = /^[a-z][a-z0-9+.-]*:/i.test(rawUrl)
+            ? rawUrl
+            : (this._linkSchemeSelect ? this._linkSchemeSelect.getValue() : 'https://') + rawUrl;
+          const linkText = this.escapeMdText(text || rawUrl);
           const safeUrl = String(url).replace(/\\/g, '\\\\').replace(/\)/g, '\\)');
           const sel = this.cm.getSelection();
           if (sel) {
@@ -549,11 +568,14 @@
         const sel = this.cm.getSelection();
         document.getElementById('insert-link-text').value = sel || '';
         document.getElementById('insert-link-url').value = '';
-        // Clipboard URL detection
+        if (this._linkSchemeSelect) this._linkSchemeSelect.setValue('https://', true);
+        // Clipboard URL detection：完整 URL 拆协议进下拉，输入框只留域名/路径（与下拉口径一致）
         try {
           navigator.clipboard.readText().then(text => {
-            if (text && (text.startsWith('http://') || text.startsWith('https://'))) {
-              document.getElementById('insert-link-url').value = text;
+            const m = /^(https?:\/\/)(.+)$/i.exec((text || '').trim());
+            if (m) {
+              if (this._linkSchemeSelect) this._linkSchemeSelect.setValue(m[1].toLowerCase(), true);
+              document.getElementById('insert-link-url').value = m[2];
               const textInput = document.getElementById('insert-link-text');
               if (!textInput.value) {
                 textInput.placeholder = this.t('linkAutoDetected');

@@ -8571,6 +8571,25 @@ select option {
 .insert-image-dialog {
   max-width: 480px;
 }
+/* 插入链接：协议下拉收窄（2026-12-16 用户反馈）。
+   .form-field input[type="text"] 的 width:100% 会把 Select 的展示 input 拉满整行，
+   这里恢复组件默认「跟随内容」宽度，只保住 https:// 字面量可读即可。 */
+.insert-link-dialog .select-component-input {
+  width: auto;
+  min-width: 0;
+  max-width: 84px;
+}
+/* 弹框内容固定两行字段：min-height 260px 即可——下拉展开面板是浮层（盖在 footer 上方），
+   真机探针实测面板底缘距弹框顶 254px，260px 弹框（底缘 510 > 504）仍完整容纳面板。
+   内容区必须 overflow:visible 而非 hidden/auto——面板底缘会越过 content 边界几像素，
+   hidden/auto 都会把 http:// 行裁掉一截；visible 不产生滚动条，
+   最终裁剪边界回到 .dialog 自身的 overflow:hidden。 */
+.insert-link-dialog {
+  min-height: 260px;
+}
+.insert-link-dialog .dialog-content {
+  overflow: visible;
+}
 
 /* ====== Toast Notification ====== */
 #toast-container {

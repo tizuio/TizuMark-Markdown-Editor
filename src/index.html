@@ -958,7 +958,12 @@
         </div>
         <div class="form-field">
           <label id="insert-link-url-label">链接地址</label>
-          <input id="insert-link-url" type="text" placeholder="https://..." />
+          <!-- 协议下拉（2026-12-16 用户要求）：http/https 前缀做成下拉框，输入框只填域名/IP/路径；
+               Select 自绘组件宽度跟随内容，与格式工具栏风格一致 -->
+          <div style="display:flex;gap:8px;align-items:center">
+            <div id="insert-link-scheme" style="flex-shrink:0"></div>
+            <input id="insert-link-url" type="text" placeholder="www.example.com/path" style="flex:1;min-width:0" />
+          </div>
         </div>
       </div>
       <div class="dialog-footer">
