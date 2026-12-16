@@ -383,10 +383,15 @@
           s.textContent = '.tm-export-spinner{width:34px;height:34px;border:3px solid var(--border-color);'
             + 'border-top-color:var(--accent-color);border-radius:50%;animation:tm-export-spin .7s linear infinite;margin-bottom:12px;}'
             + '@keyframes tm-export-spin{to{transform:rotate(360deg)}}'
-            + '.tm-export-text{color:var(--text-primary);font-size:14px;letter-spacing:.4px;}';
+            + '.tm-export-text{color:var(--text-primary);font-size:14px;letter-spacing:.4px;}'
+            /* 导出期间顶栏浮在遮罩之上（2026-12-16 用户反馈）：遮罩 inset:0 满屏，
+               不抬升则最小化/最大化/关闭全程点不到。类随遮罩挂摘（下方 show/hide 成对），
+               不产生永久样式副作用；z-index 10002 > 遮罩 10001。 */
+            + 'body.tm-export-active header.header{position:relative;z-index:10002;}';
           document.head.appendChild(s);
         }
         document.body.appendChild(overlay);
+        document.body.classList.add('tm-export-active');
         // 强制一次样式计算，确保遮罩在后续同步重活（Mermaid 渲染 / canvas 绘制）前已经上屏
         overlay.offsetHeight;
         return overlay;
@@ -394,6 +399,8 @@
       _hideExportOverlay() {
         const old = document.getElementById('tm-export-overlay');
         if (old && old.parentNode) old.parentNode.removeChild(old);
+        // 与 _showExportOverlay 的挂类成对：遮罩撤了顶栏抬升也要撤
+        document.body.classList.remove('tm-export-active');
       },
       // ---------- 导出公共：亮色导出上下文（2026-11-09 定稿） ----------
       //
@@ -1334,26 +1341,19 @@
         if (!proceed) return;
   
         // Loading overlay：导出过程（尤其是 html2canvas 渲染公式/图表）可能阻塞主线程，
-        // 给用户一个明确的等待反馈；60s watchdog 兜底防止 overlay 永远不消失。
-        const overlay = document.createElement('div');
-        overlay.innerHTML = `<div class="pdf-loading-spinner"></div><div class="pdf-loading-text">${this.t('preparingWordExport')}</div>`;
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg-primary);font-family:-apple-system,sans-serif;';
-        this._applyExportOverlayTheme(overlay);
-        if (!document.getElementById('pdf-loading-style')) {
-          const s = document.createElement('style');
-          s.id = 'pdf-loading-style';
-          s.textContent = '.pdf-loading-spinner{width:36px;height:36px;border:3px solid var(--border-color);border-top-color:var(--accent-color);border-radius:50%;animation:pdf-spin .7s linear infinite;margin-bottom:14px;}@keyframes pdf-spin{to{transform:rotate(360deg)}}.pdf-loading-text{color:var(--text-primary);font-size:15px;letter-spacing:.5px;}';
-          document.head.appendChild(s);
-        }
-        document.body.appendChild(overlay);
-  
+        // 给用户一个明确的等待反馈；120s watchdog 兜底防止 overlay 永远不消失。
+        // 共用导出遮罩（2026-12-16）：与 HTML/长图/PDF 同一实现（_showExportOverlay），
+        // 删除此前的手写第二套（旧 z-index 9999 + 自带 spinner 样式）——重复代码且满屏
+        // 盖住顶栏，导出期间窗口控制按钮点不到（顶栏由 tm-export-active 抬升，全程可用）。
+        this._showExportOverlay(this.t('preparingWordExport'));
+
         let overlayDone = false;
         let exported = false;
         let exportPath = null;   // 提到外层：catch 里要写诊断文件（真机拿不到 console）
         const hideOverlay = () => {
           if (overlayDone) return;
           overlayDone = true;
-          if (overlay.parentNode) overlay.remove();
+          this._hideExportOverlay();
         };
   
         let watchdog = null;
@@ -1979,6 +1979,13 @@
        只能加在屏幕规则区，@media print 块内有 400/500 字符窗口断言，勿动 */
     html.pdf-printing { color-scheme: light !important; }
     html.pdf-printing body > * { display: none !important; }
+    /* 顶栏保留（2026-12-16 用户反馈：导出 loading 期间最小化/最大化/关闭必须可用）：
+       此前 #app 整个藏掉连窗口控制都没了。改为只藏 header 以外的部分，header 保持显示，
+       再由 tm-export-active 的 z-index 抬升（见 _showExportOverlay）浮在遮罩之上。
+       @media print 块里原有 #app{display:none!important}（同选择器、后声明）兜底，
+       顶栏不会印进 PDF。 */
+    html.pdf-printing #app { display: block !important; }
+    html.pdf-printing #app > *:not(header) { display: none !important; }
     html.pdf-printing #pdf-print-root { display: block !important; overflow: visible !important; height: auto !important; }
     /* 进度遮罩要留在屏幕上，但绝不能被打进 PDF（@media print 只作用于打印渲染） */
     html.pdf-printing #tm-export-overlay { display: flex !important; }

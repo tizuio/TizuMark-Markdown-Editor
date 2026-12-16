@@ -4,6 +4,25 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
+  <!-- 首帧主题防闪（2026-12-16 用户反馈：暗黑主题重启先闪亮色再切暗）：主题此前要等
+       app.js 全量加载 + applyThemeMode 才落 DOM，首帧必为 styles.css :root 的亮色默认。
+       此脚本在首次绘制前同步读持久化设置，按 theme.js _applyThemeToDom 同口径落
+       data-theme / data-color-scheme / 内联 color-scheme —— 暗色用户首帧即暗，
+       后续 applyThemeMode 重设同值、幂等。无设置 / 解析失败 → 保持亮色默认（themeMode
+       默认 light，缺词条时不得落到 matchMedia）。 -->
+  <script>
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem('tizumark-settings') || '{}');
+        var mode = s.themeMode;
+        var dark = mode === 'dark' ||
+          (mode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-color-scheme', s.colorScheme || 'default');
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      } catch (e) { /* 任何异常都退回亮色默认，与旧行为一致 */ }
+    })();
+  </script>
   <title>TizuMark</title>
   <link rel="icon" type="image/png" href="app-icon.png">
   <link rel="stylesheet" href="styles.css">
@@ -1176,6 +1195,10 @@
           <div class="settings-row">
             <label>滚动同步</label>
             <label class="toggle"><input type="checkbox" id="set-scroll-sync" checked><span class="toggle-slider"></span></label>
+            <p class="form-hint" id="setting-scroll-sync-hint">
+              <svg class="hint-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></svg>
+              <span class="hint-text"></span>
+            </p>
           </div>
           <div class="settings-row">
             <label>源码模式预览默认折叠</label>

@@ -168,6 +168,8 @@
         if (tabSizeHint) tabSizeHint.textContent = t('tabSizeHint');
         const codeScrollHint = document.querySelector('#setting-code-scroll-hint .hint-text');
         if (codeScrollHint) codeScrollHint.textContent = t('codeScrollHint');
+        const scrollSyncHint = document.querySelector('#setting-scroll-sync-hint .hint-text');
+        if (scrollSyncHint) scrollSyncHint.textContent = t('scrollSyncHint');
         const trayHint = document.querySelector('#setting-show-tray-icon-hint .hint-text');
         if (trayHint) trayHint.textContent = t('showTrayIconHint');
         const allFilesHint = document.querySelector('#setting-show-all-files-hint .hint-text');

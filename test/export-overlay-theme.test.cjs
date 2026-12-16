@@ -102,14 +102,76 @@ test('未写 data-theme 时按 isDark 兜底，配色方案缺省 default', asyn
 
 // ---------------------------------------------------------------- DOCX 遮罩（静态接线）
 
-test('DOCX 遮罩同口径：不透明主题底色 + 主题化文字/转圈', () => {
+test('DOCX 遮罩同口径：走共用 _showExportOverlay/_hideExportOverlay（手写第二套已删，2026-12-16）', () => {
   const word = sliceFn('async exportWord() {', 'async _fallbackWordHtmlExport');
-  assert.ok(word.includes('this._applyExportOverlayTheme(overlay)'), 'DOCX 遮罩必须固化主题');
-  assert.match(word, /background:var\(--bg-primary\)/, 'DOCX 遮罩应取主题底色');
-  assert.ok(!word.includes('background:rgba(0,0,0,0.35)'), 'DOCX 遮罩不得残留半透明黑底');
-  assert.match(word, /\.pdf-loading-text\{color:var\(--text-primary\)/, 'DOCX 文字应取主题前景色');
-  assert.match(word, /border-top-color:var\(--accent-color\)/, 'DOCX 转圈应取主题强调色');
-  assert.ok(!word.includes('color:#fff'), 'DOCX 前景不得写死白色');
+  assert.ok(word.includes("this._showExportOverlay(this.t('preparingWordExport'))"),
+    'DOCX 应调用共用遮罩 _showExportOverlay');
+  assert.ok(word.includes('this._hideExportOverlay()'), 'DOCX 收尾应走共用 _hideExportOverlay');
+  assert.ok(!word.includes('pdf-loading-style'), 'DOCX 不得再新建手写遮罩样式 #pdf-loading-style');
+  assert.ok(!word.includes('z-index:9999'), 'DOCX 不得残留手写遮罩的旧 z-index');
+});
+
+// ---------------------------------------------------------------- 顶栏保留（2026-12-16 用户反馈）
+
+test('导出遮罩挂/摘 body.tm-export-active，顶栏 z-index 抬升规则随共用样式注入', async () => {
+  await withEditor(opts(), async (w, ed) => {
+    assert.ok(!w.document.body.classList.contains('tm-export-active'), '初始无挂类');
+    ed._showExportOverlay('导出中');
+    assert.ok(w.document.body.classList.contains('tm-export-active'), 'show 应挂 tm-export-active');
+    const css = w.document.getElementById('tm-export-overlay-style').textContent;
+    assert.match(css, /body\.tm-export-active header\.header\{position:relative;z-index:10002;\}/,
+      '共用样式应含顶栏抬升规则（10002 > 遮罩 10001）');
+
+    ed._hideExportOverlay();
+    assert.ok(!w.document.body.classList.contains('tm-export-active'), 'hide 应摘 tm-export-active');
+  });
+});
+
+test('PDF 打印态：屏幕规则保留 header，@media print 仍整体隐藏（顶栏不进 PDF）', () => {
+  // 屏幕态：#app 只藏 header 以外的部分 —— 最小化/最大化/关闭在导出 loading 期间可用
+  const screenShow = EXPORT_SRC.indexOf('html.pdf-printing #app { display: block !important; }');
+  const screenHideBody = EXPORT_SRC.indexOf('html.pdf-printing #app > *:not(header) { display: none !important; }');
+  assert.ok(screenShow > -1, 'PDF 打印态屏幕规则应保留 #app（否则 header 一起没了）');
+  assert.ok(screenHideBody > screenShow, '#app 子元素隐藏规则应跟在 #app 显示规则之后');
+  // 打印态：同选择器后声明压过屏幕规则，#app 整体隐藏 → header 不印进 PDF
+  const printHide = EXPORT_SRC.indexOf('html.pdf-printing #app { display: none !important; }');
+  assert.ok(printHide > screenShow, '@media print 的 #app{display:none} 必须后声明压过屏幕规则');
+});
+
+test('exportWord 行为：导出中走共用遮罩（tm-export-active 挂上、无 pdf-loading-style），结束摘净', async () => {
+  await withEditor({ invokeImpl: (cmd, args) => {
+    if (cmd === 'plugin:dialog|save') return '/tmp/out.docx';
+    if (cmd === 'write_binary_file') return undefined;
+    return null;
+  } }, async (w, ed) => {
+    w.htmlDocx = {
+      asBlob: () => ({ arrayBuffer: async () => new w.Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer }),
+    };
+    ed._confirmDocxExport = async () => true;
+    let mid = null;
+    ed._buildDocxBuffer = async () => {
+      // 导出进行中采样：共用遮罩在、body 类挂上、旧手写样式不存在
+      mid = {
+        overlay: !!w.document.getElementById('tm-export-overlay'),
+        active: w.document.body.classList.contains('tm-export-active'),
+        legacyStyle: !!w.document.getElementById('pdf-loading-style'),
+      };
+      throw new Error('force fallback to html-docx');
+    };
+    ed.activeTab.filePath = '/docs/note.md';
+    ed.activeTab.name = 'NOTE.md';
+    w.editor.preview.innerHTML = '<p>正文</p>';
+
+    await ed.exportWord();
+
+    assert.ok(mid, 'exportWord 未到达构建阶段');
+    assert.ok(mid.overlay, '导出中共用遮罩应在场');
+    assert.ok(mid.active, '导出中 body 应挂 tm-export-active');
+    assert.ok(!mid.legacyStyle, '导出中不得出现旧手写遮罩样式 #pdf-loading-style');
+    assert.strictEqual(w.document.getElementById('tm-export-overlay'), null, '结束后共用遮罩应移除');
+    assert.ok(!w.document.body.classList.contains('tm-export-active'), '结束后 body 类应摘净');
+    delete w.htmlDocx;
+  });
 });
 
 // ---------------------------------------------------------------- 静态防回退
@@ -117,7 +179,7 @@ test('DOCX 遮罩同口径：不透明主题底色 + 主题化文字/转圈', ()
 test('静态契约：两套遮罩都不得回退到半透明黑底或写死白色前景', () => {
   assert.ok(!/background:rgba\(0,0,0,0\.3\d\)/.test(EXPORT_SRC), '不得再有半透明黑底');
   assert.ok(!EXPORT_SRC.includes('border-top-color:#fff'), '转圈不得写死白色');
-  assert.ok(!EXPORT_SRC.includes('.pdf-loading-text{color:#fff'), 'DOCX 文字不得写死白色');
+  assert.ok(!EXPORT_SRC.includes('pdf-loading-style'), '手写 DOCX 遮罩（pdf-loading-style）已并入共用实现，不得复活');
   assert.ok(!EXPORT_SRC.includes('.tm-export-text{color:#fff'), '共用遮罩文字不得写死白色');
   assert.ok(EXPORT_SRC.includes('_applyExportOverlayTheme(overlay)'), '主题固化入口必须存在');
   const helper = sliceFn('_applyExportOverlayTheme(overlay) {', '_showExportOverlay(text) {');

@@ -1502,3 +1502,34 @@ test('settings: 标题栏加高与菜单边距接线（issue #112）', () => {
   const di = /\.dropdown-item \{[^}]*\}/.exec(css);
   assert.ok(di && /padding:\s*8px 16px/.test(di[0]), '下拉菜单项内边距应加到 8px 16px');
 });
+
+test('settings: 滚动同步 hint 三语齐备 + 接线 + 面板结构（2026-12-16）', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const data = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'i18n-data.js'), 'utf8');
+  assert.strictEqual((data.match(/scrollSyncHint: '/g) || []).length, 3, 'zh/en/es 三语都应有 scrollSyncHint 词条');
+  const i18n = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'i18n.js'), 'utf8');
+  assert.match(i18n, /document\.querySelector\('#setting-scroll-sync-hint \.hint-text'\)/, 'applyLanguage 应接线滚动同步 hint');
+  assert.match(i18n, /scrollSyncHint\.textContent = t\('scrollSyncHint'\)/, 'hint 文案应取 scrollSyncHint 词条');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
+  assert.match(html, /id="set-scroll-sync"[\s\S]*?id="setting-scroll-sync-hint"/, '滚动同步行应带 hint 结构');
+  const hint = /id="setting-scroll-sync-hint"[\s\S]*?<\/p>/.exec(html);
+  assert.ok(hint && hint[0].includes('hint-icon') && hint[0].includes('hint-text'), 'hint 结构应与既有口径一致（hint-icon + hint-text）');
+});
+
+test('settings: index.html 首帧主题防闪脚本（暗黑主题重启不闪亮色）', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
+  // 脚本必须在 styles.css 之前（否则首次绘制仍是亮色默认）
+  const scriptIdx = html.indexOf("localStorage.getItem('tizumark-settings')");
+  const cssIdx = html.indexOf('<link rel="stylesheet" href="styles.css">');
+  assert.ok(scriptIdx > -1, '应存在首帧主题内联脚本');
+  assert.ok(cssIdx > scriptIdx, '防闪脚本必须在 styles.css 之前执行');
+  assert.match(html, /mode === 'dark'/, 'dark 模式应直接落暗色');
+  assert.match(html, /mode === 'system' && window\.matchMedia/, 'system 模式应走 matchMedia');
+  // 关键口径：themeMode 默认 light，缺词条时不得落到 matchMedia（新装用户首帧应与 applyThemeMode 默认一致）
+  assert.ok(!/mode !== 'light'/.test(html), '缺 themeMode 时不得按 system 处理（默认设置是 light）');
+  assert.match(html, /setAttribute\('data-theme', dark \? 'dark' : 'light'\)/, '应与 _applyThemeToDom 同口径落 data-theme');
+  assert.match(html, /data-color-scheme/, '应一并落 data-color-scheme');
+});
