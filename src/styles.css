@@ -1567,9 +1567,45 @@ body {
 
 .tab.modified .tab-name::after { content: " *"; color: var(--accent-color); }
 
-/* 拖拽排序视觉反馈 */
-.tab.dragging { opacity: 0.4; }
-.tab.drag-over { border-left: 2px solid var(--accent-color); }
+/* 拖拽排序视觉反馈（2026-12-17 Chrome 统一模型）：拖拽激活即 position:fixed 浮动
+   （tabs.js 注入内联样式），抬升阴影让它读作「被抓在手里」。禁用 opacity——
+   WebView2 下 opacity 合成层会让文字重影发虚（2026-12-16 用户反馈），保持不透明。 */
+.tab.dragging {
+  position: relative;
+  z-index: 100;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  transition: none;
+}
+/* ⚠️ 不要给拖拽落点加 border 指示条（旧 .drag-over 系已退役）：border 会改变
+   标签布局宽度 → 后续标签整体位移 → 下一帧落点判定又变 → 来回振荡（2026-12-17
+   用户反馈的抖动根因）。落点指示由空位预览 + 虚线框占位承担。 */
+/* 落点虚线框占位（2026-12-17 用户要求）：空位预览撑开时显示在空位处（gapW 宽），
+   明确指示松手落点；移出栏带/撕离候选（P=null）时空位合拢、虚线框淡出。
+   绝对定位挂在 .tab-bar-wrapper 上，不参与 flex 布局（否则又会改布局引发抖动）；
+   几何由 tabs.js 按激活时冻结的闭槽槽位基准写入 inline left/top/width/height。 */
+#tab-drop-placeholder {
+  position: absolute;
+  border: 2px dashed var(--accent-color);
+  border-radius: 6px;
+  background-color: var(--accent-subtle, rgba(96, 146, 255, 0.10));
+  opacity: 0;
+  pointer-events: none;
+  z-index: 90; /* 低于被拖标签（inline z-index 10000），高于普通标签内容 */
+  transition: opacity 120ms ease;
+}
+#tab-drop-placeholder.active { opacity: 1; }
+/* 拖离标签栏（撕离候选，超过 24px 阈值）：不透明强视觉——强调色描边 + 深阴影；
+   tabs.js 保持 position:fixed 浮动跟随鼠标（含纵向），明确示意「已脱离标签栏，
+   松手开新窗」。同样禁用 opacity（文字重影）。 */
+.tab.drag-detach {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  outline: 2px solid var(--accent-color);
+  outline-offset: -1px;
+}
+/* 拖拽期间其余标签（含 + 按钮）的补齐/挤开位移过渡——被拖标签自身排除
+   （它的 transform 是逐帧跟随，过渡会拖影）；drag-active 由 tabs.js 挂摘 */
+#tab-bar.drag-active .tab:not(.dragging),
+#tab-bar.drag-active #btn-add-tab { transition: transform 170ms ease; }
 
 /* 外部文件已变更待处理：标签左侧琥珀色圆点（与未保存的 * 区分） */
 .tab.external-change::before {

@@ -419,28 +419,222 @@
       _tabElAt(index) {
         return document.querySelector(`.tab[data-index="${index}"]`);
       },
-      _tabIndexAtPoint(x, y) {
-        const el = document.elementFromPoint(x, y);
-        if (!el) return null;
-        const tab = el.closest('.tab');
-        if (!tab || tab.dataset.index == null) return null;
-        return parseInt(tab.dataset.index, 10);
+      // 落点档位 P（rank 空间 [0, centers.length]，centers=剩余标签数）：剩余序列
+      // （排除被拖标签）中闭槽布局中心 < x 的个数。0=最前、末值=末尾（含 + 按钮区）。
+      // 指针不在标签栏 wrapper 带内 → null（空位合拢、虚线框隐藏）。mouseup 的
+      // reorderTab(from, P) 里 splice 先删后插，最终 index 恰等于 P，口径天然一致。
+      // 几何基准全程用 _floatTab 激活时冻结的 ds.slotRects（闭槽布局、无任何 transform
+      // 的纯净槽位）——绝不能每帧读 getBoundingClientRect：空位挤开的 CSS 过渡进行中
+      // rect 是插值位置，扣除 inline 位移后基准漂移 → 档位翻转 → 动画重启 → 抖动死循环
+      // （2026-12-17 二轮抖动根因）。冻结后指针静止绝不翻转。
+      // 相邻档位换挡带 4px 迟滞：指针在边界中心 ±4px 内抖动不翻转档位；多档跳跃
+      // （快速甩动）立即接受。
+      // 原点吸附：指针回到抓取起点 ±6px 内 → 强制回原档位（拖出一点又拖回 = 放回
+      // 原位，不因迟滞死区卡在已翻转的档位上误重排）。
+      _tabInsertPos(x, y) {
+        const ds = this._dragState;
+        if (!ds || !ds.wrapRect || !ds.slotRects || this.tabs.length === 0) return null;
+        const r = ds.wrapRect;
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+        const centers = ds.slotRects.map(s => (s.left + s.right) / 2);
+        let p = 0;
+        for (const c of centers) if (x > c) p++;
+        const last = ds.lastP;
+        if (last != null && Math.abs(p - last) === 1) {
+          const b = centers[Math.min(p, last)];
+          if (b != null && Math.abs(x - b) < 4) p = last;
+        }
+        if (p !== ds.from && Math.abs(x - ds.startX) < 6 && Math.abs(y - ds.startY) < 6) {
+          p = ds.from;
+        }
+        return Math.min(p, centers.length);
       },
       _startTabDrag(from) {
         const tab = this._tabElAt(from);
-        if (tab) tab.classList.add('dragging');
+        if (!tab) return;
+        const ds = this._dragState;
+        // pointerdown 建态已带 el；纯 MouseEvent 环境（jsdom 测试）的兜底建态没有
+        // ——此处统一补齐，后续 _floatTab 全靠 ds.el
+        if (ds && !ds.el) ds.el = tab;
+        tab.classList.add('dragging');
+        // 命中穿透：浮动标签不挡下层元素；inline transition 兜底清掉——上次落点
+        // 动画的 220ms 清理定时器若被新拖拽抢先，残留 inline transition 会让跟随拖影
+        tab.style.pointerEvents = 'none';
+        tab.style.transition = 'none';
+        // 抓取偏移与浮动基准：必须在切 fixed 前取（getBoundingClientRect 含 transform）
+        if (ds) {
+          ds.dragRect = tab.getBoundingClientRect();
+          ds.grabDX = ds.startX - ds.dragRect.left;
+          ds.grabDY = ds.startY - ds.dragRect.top;
+        }
+        // 上一次松手的 drag-active 延迟摘除定时器作废（防新会话中途被摘）
+        if (this._dragActiveTimer) { clearTimeout(this._dragActiveTimer); this._dragActiveTimer = null; }
+        const tabBar = document.getElementById('tab-bar');
+        if (tabBar) tabBar.classList.add('drag-active');
         document.body.style.userSelect = 'none';
       },
-      _updateTabDragTarget(x, y) {
-        document.querySelectorAll('.tab').forEach(t => t.classList.remove('drag-over'));
-        const idx = this._tabIndexAtPoint(x, y);
-        if (idx != null) {
-          const t = this._tabElAt(idx);
-          if (t) t.classList.add('drag-over');
+      // 浮动化（Chrome 统一模型）：拖拽激活即切 position:fixed——彻底脱离 overflow
+      // 裁剪（不再需要栏内 clamp），抓取点全向跟随鼠标；原槽位闭合 + 当前落点的
+      // 空位用一次 FLIP 到位：其余标签从原位置直接滑向终态，不经过
+      // 「闭合 → 再挤开」两段动画（2026-12-17 丝滑改造）。
+      _floatTab(e) {
+        const ds = this._dragState;
+        if (!ds || !ds.el || !ds.dragRect || ds.floating) return;
+        // FLIP 基准：fixed 生效前其余标签与 + 按钮的位置
+        ds.flipBase = [];
+        document.querySelectorAll('.tab').forEach(t => {
+          if (t !== ds.el) ds.flipBase.push({ el: t, left: t.getBoundingClientRect().left });
+        });
+        const addBtn = document.getElementById('btn-add-tab');
+        if (addBtn) ds.flipBase.push({ el: addBtn, left: addBtn.getBoundingClientRect().left });
+        ds.floating = true;
+        ds.el.style.transform = '';
+        ds.el.style.position = 'fixed';
+        ds.el.style.zIndex = '10000';
+        ds.el.style.width = ds.dragRect.width + 'px';
+        ds.el.style.left = Math.round(e.clientX - ds.grabDX) + 'px';
+        ds.el.style.top = Math.round(e.clientY - ds.grabDY) + 'px';
+        // 布局闭槽后、起步 transform 写入前，一次性冻结拖拽会话的几何基准：
+        // slotRects = 剩余标签（rank 序）在闭槽布局、零 transform 下的纯净槽位 rect，
+        // 是落点档位判定与虚线框定位的唯一依据（拖动全程零 DOM 读取，杜绝
+        // 「过渡插值 rect → 档位振荡」死循环）；wrapRect = wrapper rect（栏带判定）。
+        void ds.el.offsetWidth;
+        const wrapEl = document.querySelector('.tab-bar-wrapper');
+        ds.wrapRect = wrapEl ? wrapEl.getBoundingClientRect() : null;
+        ds.slotRects = [];
+        document.querySelectorAll('.tab').forEach(t => {
+          if (t !== ds.el) ds.slotRects.push(t.getBoundingClientRect());
+        });
+        // 反向平移起步：布局闭槽后，各元素从原位置出发（transition 先关后开）
+        for (const it of ds.flipBase) {
+          const d = Math.round(it.left - it.el.getBoundingClientRect().left);
+          if (Math.abs(d) < 1) continue;
+          it.el.style.transition = 'none';
+          it.el.style.transform = 'translateX(' + d + 'px)';
         }
+        void ds.el.offsetWidth;
+        for (const it of ds.flipBase) it.el.style.transition = '';
+        ds.flipBase = null;
+        // 终态：按当前落点档位开空位 + 虚线框（drag-active 的 CSS 过渡接管，一段滑到位）
+        const P0 = this._tabInsertPos(e.clientX, e.clientY);
+        ds.lastP = P0;
+        this._updateGapPreview(P0);
+        this._updateDropPlaceholder(P0);
+      },
+      // 落点虚线框占位（2026-12-17 用户要求）：空位预览撑开时，在空位处显示一个
+      // gapW 宽的虚线框明确指示松手落点；P == null（移出栏带/撕离候选）时空位合拢、
+      // 虚线框隐藏。定位基于激活时冻结的 slotRects（闭槽布局）——与空位预览的挤开
+      // 位移同一基准，虚线框正好落在 vacated 空间上。元素常驻（懒创建），只切 active。
+      _updateDropPlaceholder(P) {
+        const ds = this._dragState;
+        let ph = document.getElementById('tab-drop-placeholder');
+        if (!ds || P == null || !ds.slotRects || !ds.wrapRect) {
+          if (ph) ph.classList.remove('active');
+          return;
+        }
+        if (!ph) {
+          ph = document.createElement('div');
+          ph.id = 'tab-drop-placeholder';
+          const wrapEl = document.querySelector('.tab-bar-wrapper');
+          if (wrapEl) wrapEl.appendChild(ph);
+        }
+        // pointer-events:none 每次都设（元素可能由外部预置，不能只在创建时设一次）
+        ph.style.pointerEvents = 'none';
+        const slots = ds.slotRects;
+        // 空位左缘：P=0 → 第一个剩余槽位左缘（无剩余标签时 = 被拖标签原槽位）；
+        // P>0 → 第 P-1 个剩余槽位右缘（P=末尾档即最后一个槽位右缘）
+        const leftClient = P === 0
+          ? (slots.length ? slots[0].left : ds.dragRect.left)
+          : slots[Math.min(P - 1, slots.length - 1)].right;
+        const ref = slots[0] || ds.dragRect;
+        const wr = ds.wrapRect;
+        ph.style.left = Math.round(leftClient - wr.left) + 'px';
+        ph.style.top = Math.round(ref.top - wr.top) + 'px';
+        ph.style.width = Math.round(ds.dragRect.width) + 'px';
+        ph.style.height = Math.round(ref.bottom - ref.top) + 'px';
+        ph.classList.add('active');
+      },
+      // 撕离判定（2026-12-16 用户要求参考 Chrome：拖出标签栏松手即开新窗）：
+      // 落点离开 .tab-bar-wrapper 窄带 24px 以上才判撕离（用户要求「拖离一定距离」，
+      // 贴着标签栏边缘的轻微抖动不算）——上方拖进 banner/编辑器区、或拖出窗口边界
+      // （window 边界必然在 wrapper 之外，天然涵盖旧的窗口边缘口径）。
+      // wrapper 缺失时回退窗口边缘判定。
+      _pointAtTearOff(x, y) {
+        const wrap = document.querySelector('.tab-bar-wrapper');
+        if (!wrap) {
+          return !!(window.TMMultiWindow && TMMultiWindow.tearOffPoint(
+            x, y, window.innerWidth, window.innerHeight));
+        }
+        const r = wrap.getBoundingClientRect();
+        const m = 24;
+        if (x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m) return false;
+        return true;
+      },
+      // 空位预览（2026-12-17 统一模型）：P != null 时在剩余序列 rank>=P 处开一个
+      // gapW 宽的空位，其后标签 translateX(+gapW) 丝滑让位（CSS drag-active 过渡）、
+      // + 按钮同步右移；P == null（移出标签栏带）时空位合拢。位移相对「被拖标签
+      // 已浮动、槽位闭合」的布局而言，栏内拖动与撕离回栏共用同一口径。
+      // P 与 mouseup 的 reorderTab(from, P) 完全同源（_tabInsertPos），保证松手时
+      // 标签正好落进预览空位、无跳动。
+      _updateGapPreview(P) {
+        const ds = this._dragState;
+        if (!ds || !ds.dragRect) return;
+        const gapW = ds.dragRect.width;
+        const apply = (el, dx) => {
+          const next = dx ? 'translateX(' + Math.round(dx) + 'px)' : '';
+          if (el.style.transform !== next) el.style.transform = next;
+        };
+        document.querySelectorAll('.tab').forEach(t => {
+          if (t === ds.el) return;
+          const idx = parseInt(t.dataset.index, 10);
+          // 剩余序列中的自然位次：被拖标签之前的原样、之后的左移一格（槽位闭合）
+          const rank = idx < ds.from ? idx : idx - 1;
+          apply(t, P != null && rank >= P ? gapW : 0);
+        });
+        const addBtn = document.getElementById('btn-add-tab');
+        if (addBtn) apply(addBtn, P != null ? gapW : 0);
+      },
+      // 落点 FLIP：松手后从浮动位置滑到最终槽位（重排后落进空位与原地弹回共用）
+      _flipLand(el, fromLeft) {
+        const d = Math.round(fromLeft - el.getBoundingClientRect().left);
+        if (Math.abs(d) < 1) return;
+        el.style.transition = 'none';
+        el.style.transform = 'translateX(' + d + 'px)';
+        void el.offsetWidth;
+        el.style.transition = 'transform 170ms ease';
+        el.style.transform = '';
+        setTimeout(() => { el.style.transition = ''; el.style.transform = ''; }, 220);
       },
       _endTabDrag() {
-        document.querySelectorAll('.tab').forEach(t => t.classList.remove('drag-over', 'dragging'));
+        document.querySelectorAll('.tab').forEach(t => {
+          t.classList.remove('dragging', 'drag-detach');
+          t.style.transform = '';   // 清除拖拽跟随/空位位移
+          t.style.transition = '';
+          t.style.pointerEvents = ''; // 恢复命中
+          // 浮动态（position:fixed 跟随）的内联样式一并清掉——pointercancel /
+          // 弹回时节点不会重渲染，残留 fixed 会乱布局
+          t.style.position = '';
+          t.style.zIndex = '';
+          t.style.width = '';
+          t.style.left = '';
+          t.style.top = '';
+        });
+        // + 按钮参与空位预览位移（非 .tab），同样要清
+        const addBtn = document.getElementById('btn-add-tab');
+        if (addBtn) addBtn.style.transform = '';
+        // 落点虚线框隐藏（元素常驻复用，只摘 active）
+        const ph = document.getElementById('tab-drop-placeholder');
+        if (ph) ph.classList.remove('active');
+        // 延迟摘 drag-active：松手瞬间的合拢/落位动画还要用它提供的 transition——
+        // 同帧摘掉会让 after-change style 无 transition，动画退化成跳变
+        const tabBar = document.getElementById('tab-bar');
+        if (tabBar) {
+          if (this._dragActiveTimer) clearTimeout(this._dragActiveTimer);
+          this._dragActiveTimer = setTimeout(() => {
+            tabBar.classList.remove('drag-active');
+            this._dragActiveTimer = null;
+          }, 220);
+        }
         document.body.style.userSelect = '';
       },
       // ---- 最近文件 ----
@@ -675,16 +869,36 @@
             if (this._suppressClick) { this._suppressClick = false; return; }
             this.switchTab(i);
           });
-          // 中键点击关闭标签页；左键按下准备拖拽排序（用指针事件实现，绕过 Tauri 默认 dragDropEnabled 接管原生 DnD 导致拖不动的问题）
+          // 中键点击关闭标签页；左键按下准备拖拽排序（用鼠标事件实现，绕过 Tauri 默认 dragDropEnabled 接管原生 DnD 导致拖不动的问题）
           tabEl.addEventListener('mousedown', (e) => {
             this._suppressClick = false;
             if (e.button === 1) { e.preventDefault(); this.closeTab(i); return; }
-            if (e.button === 0) {
+            // 与 pointerdown 同口径排除 ×（pointerdown 早退后由这里的兜底建态补上会误启动拖拽）
+            if (e.target && e.target.closest && e.target.closest('.tab-close')) return;
+            // pointerdown（先触发）已建态时只补漏；纯 MouseEvent 环境（jsdom 测试）在此建态
+            if (e.button === 0 && !this._dragState) {
               this._dragState = { from: i, startX: e.clientX, startY: e.clientY, active: false };
-              // 拖出窗口边界后 mousemove/mouseup 仍持续送达（拖拽撕离依赖越界坐标）：
-              // WebView2 在按住按钮期间由 Chromium 隐式捕获指针，无需显式 setPointerCapture
-              // （mousedown 是 MouseEvent，没有 pointerId）。
             }
+          });
+          // 撕离依赖「按住左键移出窗口后 mousemove/mouseup 仍送达」——真机 WebView2 实测
+          // 该隐式捕获不成立（2026-12-16 用户反馈拖出无反应），显式 setPointerCapture
+          // 才能把后续 pointer/compat mouse 事件重定向到 tab 元素（越界也送达）。
+          // pointerdown 先于 mousedown：拖拽状态在此创建；捕获失败降级回隐式行为。
+          // 中键不走捕获（避免劫持自动滚动），中键关闭仍由 mousedown 处理。
+          // 必须排除来自 × 关闭按钮的按下：一旦对 tabEl setPointerCapture，后续
+          // compat 事件的 click 目标会被重定向到 tabEl，挂在 × 上的 click 监听
+          // 收不到 → 左键点 × 关闭失效（审查发现的副作用，2026-12-16）。
+          tabEl.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            if (e.target && e.target.closest && e.target.closest('.tab-close')) return;
+            if (!this._dragState || this._dragState.el) {
+              this._dragState = { from: i, startX: e.clientX, startY: e.clientY, active: false, el: tabEl, pointerId: e.pointerId };
+            }
+            try { tabEl.setPointerCapture(e.pointerId); } catch (_) { /* 降级 */ }
+          });
+          // 捕获期间的系统取消（窗口失焦/拖拽被 OS 接管）：清态防拖拽卡死
+          tabEl.addEventListener('pointercancel', () => {
+            if (this._dragState) { this._endTabDrag(); this._dragState = null; }
           });
           // 鼠标悬停显示完整路径（含文件名）；未保存标签无 filePath 时回退文件名
           tabEl.title = tab.filePath || tab.name;
@@ -770,17 +984,30 @@
           ds.active = true;
           this._startTabDrag(ds.from);
         }
-        this._updateTabDragTarget(e.clientX, e.clientY);
+        // Chrome 统一模型（2026-12-17 丝滑改造）：激活即浮动（fixed 全向跟随、无裁剪），
+        // 全程一套逻辑——栏内 = 空位预览挤开/合拢，离栏 24px = 撕离候选（描边示警），
+        // 松手出窗。落点档位全程几何计算（_tabInsertPos，带迟滞），不用 elementFromPoint
+        // ——挤开位移会改变命中结果形成反馈振荡（2026-12-17 抖动根因，已废除）。
+        if (ds.el && ds.dragRect) {
+          if (!ds.floating) this._floatTab(e);
+          // 撕离候选视觉只认「离栏 24px 以上」，回栏自动摘
+          ds.el.classList.toggle('drag-detach', this._pointAtTearOff(e.clientX, e.clientY));
+          ds.el.style.left = Math.round(e.clientX - ds.grabDX) + 'px';
+          ds.el.style.top = Math.round(e.clientY - ds.grabDY) + 'px';
+        }
+        const P = this._tabInsertPos(e.clientX, e.clientY);
+        ds.lastP = P;
+        this._updateGapPreview(P);
+        this._updateDropPlaceholder(P);
       });
       document.addEventListener('mouseup', (e) => {
         const ds = this._dragState;
         if (!ds) return;
         if (ds.active) {
-          // 拖出窗口边界松手 = 新窗打开该文档，落点即新窗左上角；窗口内松手走既有重排。
+          // 撕离（Chrome 语义）：离栏 24px 以上松手 = 新窗打开，落点即新窗左上角。
           // 默认【复制】语义（原窗口保留；与菜单「在新窗口打开」同口径），
-          // Ctrl/Cmd+拖拽 = 移动（与菜单「移动到新窗口」同口径）。撕离异步自跑，不阻塞事件收尾。
-          if (window.TMMultiWindow && TMMultiWindow.tearOffPoint(
-                e.clientX, e.clientY, window.innerWidth, window.innerHeight)) {
+          // Ctrl/Cmd+拖拽 = 移动。撕离异步自跑，不阻塞事件收尾。
+          if (this._pointAtTearOff(e.clientX, e.clientY)) {
             const from = ds.from;
             const drop = { dropClientX: e.clientX, dropClientY: e.clientY };
             const move = !!(e.ctrlKey || e.metaKey);
@@ -790,10 +1017,21 @@
             this._openTabInWindow(from, move, drop).catch(() => {});
             return;
           }
-          const to = this._tabIndexAtPoint(e.clientX, e.clientY);
-          if (to != null && to !== ds.from) this.reorderTab(ds.from, to);
+          // 栏内松手：按几何档位重排（P == null = 缓冲区弹回原位，不重排）。
+          // 重排口径 = _updateGapPreview 同源（_tabInsertPos），标签正好落进预览空位。
+          const P = this._tabInsertPos(e.clientX, e.clientY);
+          const floatRect = ds.el ? ds.el.getBoundingClientRect() : null;
+          const from = ds.from;
+          const reordered = P != null && P !== from;
+          if (reordered) this.reorderTab(from, P);
           this._endTabDrag();
           this._suppressClick = true;
+          // 落点 FLIP：浮动标签从当前位置丝滑滑进最终槽位（重排后是新节点、
+          // 弹回是原节点，两种情况都能按 data-index 找到）
+          if (floatRect) {
+            const landed = document.querySelector('.tab[data-index="' + (reordered ? P : from) + '"]');
+            if (landed) this._flipLand(landed, floatRect.left);
+          }
         }
         this._dragState = null;
       });

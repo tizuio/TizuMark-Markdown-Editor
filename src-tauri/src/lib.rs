@@ -345,7 +345,10 @@ fn navigation_guard_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R>
     tauri::plugin::Builder::new("navigation-guard")
         .on_navigation(|webview, url| {
             allow_navigation(url, |target| {
-                // app_handle 实现 Manager → ShellExt::shell() 可用；shell:allow-open 已在 capabilities 授权
+                // app_handle 实现 Manager → ShellExt::shell() 可用；shell:allow-open 已在 capabilities 授权。
+                // tauri v2 已将 shell.open 标记 deprecated（官方建议迁移 tauri-plugin-opener）；
+                // 迁移需引入新插件 + capabilities 授权变更，暂不做（2026-12-16），仅压编译警告。
+                #[allow(deprecated)]
                 let _ = webview.app_handle().shell().open(target, None);
             })
         })
