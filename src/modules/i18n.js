@@ -81,6 +81,11 @@
         setText('status-text', t('ready'));
         document.getElementById('word-count').textContent = t('words') + ': 0';
         document.getElementById('preview-word-count').textContent = t('previewWords') + ': 0';
+        // issue #119：选中字数若有显示，随语言切换重算文案（编辑器口径即时重算）
+        if (this.cm && typeof this.updateSelectionCount === 'function') {
+          this.updateSelectionCount(window.WordCount
+            ? WordCount.countSelectionStats(this.cm.getSelections()) : null);
+        }
         document.getElementById('line-count').textContent = t('lines') + ': 0';
         if (this.cm) {
           const cur = this.cm.getCursor();

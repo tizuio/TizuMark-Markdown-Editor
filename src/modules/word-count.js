@@ -51,11 +51,21 @@ function countPreviewText(previewRoot) {
   return count;
 }
 
+// 选中内容字数统计（issue #119）：segments = 各选中段的文本数组。
+//   - 编辑器多选：cm.getSelections() 的各段；预览区单选：window.getSelection().toString() 一段。
+//   - 口径与「原始字数」一致 = 原始字符数（含换行/markdown 标记），不做分词。
+//   - count = 各段长度之和；ranges = 非空段数（>1 显示「N 处」）。空数组/全空段 → count 0。
+function countSelectionStats(segments) {
+  const list = (segments || []).filter((s) => typeof s === 'string' && s.length > 0);
+  const count = list.reduce((n, s) => n + s.length, 0);
+  return { count, ranges: list.length };
+}
+
 // 浏览器：作为独立 <script> 加载，挂到全局 WordCount
 if (typeof window !== 'undefined' && typeof module === 'undefined') {
-  window.WordCount = { countStats, countPreviewText };
+  window.WordCount = { countStats, countPreviewText, countSelectionStats };
 }
 // Node（测试 / 构建）：CommonJS 导出
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { countStats, countPreviewText };
+  module.exports = { countStats, countPreviewText, countSelectionStats };
 }

@@ -3420,6 +3420,22 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
   opacity: 1;
 }
 
+/* issue #119：选中字数（编辑器/预览选中文本时显示，无选中 hidden）。
+   强调色 + 轻底以区别于常规统计；hidden 切换无过渡（display:none 不可过渡），淡入走 keyframes */
+#selection-count {
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+  border-radius: 3px;
+  padding: 0 6px;
+  white-space: nowrap;
+  animation: selcount-in 120ms ease-out;
+}
+
+@keyframes selcount-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 ::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
 ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 6px; }

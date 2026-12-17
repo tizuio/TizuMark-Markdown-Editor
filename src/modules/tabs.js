@@ -196,6 +196,7 @@
           // 表现为「切换后预览/页面跳到别处」）。
           this._restoreSwitchScroll(restoreScroll, restorePreviewTop);
           this.updateWordCount();
+          this.resetSelectionCount(); // issue #119：切 tab 后旧选区必然失效，显式清零（不依赖事件链）
           this.updateOutline();
           this.updateExternalChangeBanner();
           this.highlightTreeActiveFile();
