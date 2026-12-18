@@ -29,8 +29,14 @@ test('preview-top-align: 首元素 margin-top 清零规则存在且带同款作�
 });
 
 test('preview-top-align: 基类 .preview-content 的 padding 不被直接改动（阅读模式 32px 口径不受影响）', () => {
-  // 基类仍是 16px 24px；30px 只出现在带 :not 作用域的规则里
+  // issue #112 后左右边距改由 --preview-padding 驱动（回退 24px），基类上下仍是 16px；
+  // 30px 只出现在带 :not 作用域的规则里
   const base = css.match(/\.preview-content \{[^}]*\}/);
   assert.ok(base, '基类 .preview-content 规则应存在');
-  assert.ok(base[0].includes('padding: 16px 24px'), '基类 padding 应保持 16px 24px');
+  assert.match(
+    base[0],
+    /padding: 16px min\(var\(--preview-padding, 24px\)/,
+    '基类上下 padding 应保持 16px，左右由 --preview-padding 驱动'
+  );
+  assert.ok(!base[0].includes('padding-top: 30px'), '30px 不应下沉到基类');
 });
