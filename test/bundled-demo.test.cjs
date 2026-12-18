@@ -126,7 +126,8 @@ test('打包 demo 打开：应通过专用 read_bundled_file 命令读取，dev/
   // P0-2b 已将 IPC 收敛到 TauriApi.*（语义 no-op 透传），read_bundled_file 对应
   // TauriApi.readBundledFile（camelCase 包装 invoke('read_bundled_file', ...)）。
   // 这里断言链接处理走专用命令（Rust 端做 dev/prod 回退），不再手拼 resourceDir + path。
-  assert.match(app, /TauriApi\.readBundledFile\(\{\s*filename:\s*normHref\s*\}\)/,
+  // 变量名历史：PR #120 前叫 normHref，之后统一为 fileHref（splitDocHref 剥锚点后的路径）。
+  assert.match(app, /TauriApi\.readBundledFile\(\{\s*filename:\s*(?:fileHref|normHref)\s*\}\)/,
     '链接处理应调用 TauriApi.readBundledFile（read_bundled_file）而不是手拼 resourceDir + path');
   // 截取「无活动文件」分支（相对打包资源打开段）单独检查：不能在该段用 fetch(href)
   // （dev 模式 webview 根目录无 demo.md，fetch 必 404；http(s) 分支的 fetch 是另一段、不在此检查范围）
