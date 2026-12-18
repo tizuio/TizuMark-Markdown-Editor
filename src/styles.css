@@ -1526,6 +1526,154 @@ body {
   color: var(--text-primary);
 }
 
+/* 标签页列表面板（Chrome「搜索标签页」同款）：入口按钮 + fixed 浮层。
+   浮层必须 fixed——.tab-bar-wrapper overflow:hidden 会把 absolute 子元素垂直裁掉。
+   left/top/right 由 tab-list.js 打开时按按钮 rect 计算。 */
+.tab-list-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: color-mix(in srgb, var(--text-secondary) 82%, var(--text-primary));
+  cursor: pointer;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color 0.15s, color 0.15s;
+  -webkit-app-region: no-drag;
+  margin-left: 2px;
+}
+
+.tab-list-btn:hover {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.tab-list-panel {
+  position: fixed;
+  z-index: 2000;
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 项目无通用 .hidden 规则（各组件自己配对），面板必须显式配对——
+   否则 display:flex 压过 hidden 语义，面板带着搜索框常驻标签栏（2026-12-18 用户反馈） */
+.tab-list-panel.hidden {
+  display: none;
+}
+
+.tab-list-panel input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: calc(var(--ui-font-size) * 0.9231);
+  outline: none;
+}
+
+.tab-list-panel input:focus {
+  border-color: var(--accent-color);
+}
+
+.tab-list-list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.tab-list-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  /* title 属性展示全路径（悬停），行内只显示相对目录避免溢出 */
+  min-width: 0;
+}
+
+.tab-list-item:hover,
+.tab-list-item.selected {
+  background: var(--bg-secondary);
+}
+
+.tab-list-item.active {
+  background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+}
+
+.tab-list-name {
+  color: var(--text-primary);
+  font-size: calc(var(--ui-font-size) * 0.9231);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.tab-list-modified {
+  color: var(--accent-color);
+}
+
+.tab-list-dir {
+  color: var(--text-secondary);
+  font-size: calc(var(--ui-font-size) * 0.8462);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+
+.tab-list-close {
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: calc(var(--ui-font-size) * 1.0769);
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.12s, background-color 0.12s;
+}
+
+/* 行悬停或键盘选中态时才显 ×（避免视觉噪音）；触屏无 hover 概念，保持可用性兜底 */
+.tab-list-item:hover .tab-list-close,
+.tab-list-item.selected .tab-list-close {
+  opacity: 1;
+}
+
+.tab-list-close:hover {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.tab-list-empty {
+  padding: 14px 8px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: calc(var(--ui-font-size) * 0.9231);
+}
+
 .tab {
   display: flex;
   align-items: center;

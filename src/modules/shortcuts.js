@@ -16,6 +16,10 @@
           find: { key: 'Ctrl+F', label: '查找替换' },
           nextTab: { key: 'Ctrl+Tab', label: '下一个标签页' },
           prevTab: { key: 'Ctrl+Shift+Tab', label: '上一个标签页' },
+          // 标签页列表面板（Chrome 搜索标签页同款）：Ctrl+Tab 被 nextTab 占用；
+          // Chrome 同款 Ctrl+Shift+A 走不通——a/c/v/x/z/y 在 Ctrl+Shift 下被全局 keydown
+          // 有意拦截（防 DevTools 等）提前 return，到不了派发。Ctrl+Shift+B 空闲无冲突。
+          tabList: { key: 'Ctrl+Shift+B', label: '标签页列表' },
           bold: { key: 'Ctrl+B', label: '加粗' },
           italic: { key: 'Ctrl+I', label: '斜体' },
           insertLink: { key: 'Ctrl+K', label: '插入链接' },
@@ -82,7 +86,7 @@
           vscode: {
             newFile:'Ctrl+N', openFile:'Ctrl+O', saveFile:'Ctrl+S', saveAs:'Ctrl+Shift+S',
             closeTab:'Ctrl+W', find:'Ctrl+F', crossSearch:'Ctrl+H', reloadFile:'Ctrl+R',
-            nextTab:'Ctrl+Tab', prevTab:'Ctrl+Shift+Tab',
+            nextTab:'Ctrl+Tab', prevTab:'Ctrl+Shift+Tab', tabList:'Ctrl+Shift+B',
             bold:'', italic:'Ctrl+I', inlineCode:'Ctrl+`', insertLink:'Ctrl+K',
             insertMathBlock:'Ctrl+Shift+M', toggleTheme:'Ctrl+Shift+T', fileSearch:'Ctrl+P',
             // VS Code 特色绑定（合并自 PR #36）：Ctrl+B 切换侧边栏（与 bold 冲突，bold 留空可自定义）；
@@ -93,7 +97,7 @@
           typora: {
             newFile:'Ctrl+N', openFile:'Ctrl+O', saveFile:'Ctrl+S', closeTab:'Ctrl+W',
             find:'Ctrl+F', crossSearch:'Ctrl+H', reloadFile:'Ctrl+R',
-            nextTab:'Ctrl+Tab', prevTab:'Ctrl+Shift+Tab',
+            nextTab:'Ctrl+Tab', prevTab:'Ctrl+Shift+Tab', tabList:'Ctrl+Shift+B',
             bold:'Ctrl+B', italic:'Ctrl+I', insertLink:'Ctrl+K', exportPDF:'Ctrl+P', fileSearch:'',
             inlineCode:'Ctrl+Shift+`', strikethrough:'Ctrl+Shift+5', codeBlock:'Ctrl+Shift+K',
             blockquote:'Ctrl+Shift+Q', toggleTheme:'Ctrl+Shift+T',
@@ -105,7 +109,7 @@
           sublime: {
             newFile:'Ctrl+N', openFile:'Ctrl+O', saveFile:'Ctrl+S', saveAs:'Ctrl+Shift+S',
             closeTab:'Ctrl+W', find:'Ctrl+F', crossSearch:'Ctrl+H', reloadFile:'Ctrl+R',
-            nextTab:'Ctrl+Tab', prevTab:'Ctrl+Shift+Tab',
+            nextTab:'Ctrl+Tab', prevTab:'Ctrl+Shift+Tab', tabList:'Ctrl+Shift+B',
             exportPDF:'Ctrl+P', toggleTheme:'Ctrl+Shift+T', fileSearch:'',
             insertLineBelow:'Ctrl+Enter', insertLineAbove:'Ctrl+Shift+Enter',
           },
@@ -420,7 +424,7 @@
         const groups = [
           { key: 'file', ids: ['newFile', 'openFile', 'saveFile', 'reloadFile', 'saveAs', 'closeTab', 'openTabInWindow', 'exportPDF', 'closeToTray'] },
           { key: 'search', ids: ['find', 'crossSearch', 'fileSearch'] },
-          { key: 'tabView', ids: ['nextTab', 'prevTab', 'toggleView', 'toggleSidebar', 'toggleTheme', 'foldBlock', 'unfoldBlock', 'foldAll', 'unfoldAll'] },
+          { key: 'tabView', ids: ['nextTab', 'prevTab', 'tabList', 'toggleView', 'toggleSidebar', 'toggleTheme', 'foldBlock', 'unfoldBlock', 'foldAll', 'unfoldAll'] },
           { key: 'format', ids: ['bold', 'italic', 'strikethrough', 'inlineCode', 'highlight', 'insertSuperscript', 'insertSubscript', 'moveLineUp', 'moveLineDown', 'insertLineBelow', 'insertLineAbove'] },
           { key: 'insert', ids: ['insertLink', 'insertImage', 'insertTable', 'addTableRow', 'addTableColumn', 'insertUl', 'insertOl', 'insertTask', 'insertHr', 'codeBlock', 'blockquote', 'insertMathBlock', 'insertMermaid', 'insertToc'] },
           { key: 'heading', ids: ['insertH1', 'insertH2', 'insertH3', 'insertH4', 'insertH5', 'insertH6'] },
@@ -825,6 +829,7 @@
           find: () => this.toggleFindPanel(),
           crossSearch: () => this.openCrossSearchDialog(),
           fileSearch: () => this.openFileSearchDialog(),
+          tabList: () => this.toggleTabListPanel(),
           nextTab: () => {
             if (!this.tabs.length) return;
             const next = (this.activeTabIndex + 1) % this.tabs.length;

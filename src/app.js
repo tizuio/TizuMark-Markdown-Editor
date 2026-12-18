@@ -119,6 +119,7 @@ class MarkdownEditor {
     this.initInsertDialogs();
     this.initImagePaste();
     this.initTabScroll();
+    this.initTabList(); // 标签页列表面板（Chrome 搜索标签页同款，Ctrl+Shift+A）
     this.loadTheme();
     this.applySplitterRatio();
     this.updatePreview();
@@ -424,6 +425,7 @@ Object.assign(MarkdownEditor.prototype, TMFont.mixin);
 Object.assign(MarkdownEditor.prototype, TMShortcuts.mixin);
 Object.assign(MarkdownEditor.prototype, TMEditorCore.mixin);
 Object.assign(MarkdownEditor.prototype, TMTabs.mixin);
+Object.assign(MarkdownEditor.prototype, TMTabList.mixin);
 Object.assign(MarkdownEditor.prototype, TMFind.mixin);
 Object.assign(MarkdownEditor.prototype, TMMiscUI.mixin);
 Object.assign(MarkdownEditor.prototype, TMFiles.mixin);

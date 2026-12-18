@@ -81,6 +81,7 @@
         setText('status-text', t('ready'));
         document.getElementById('word-count').textContent = t('words') + ': 0';
         document.getElementById('preview-word-count').textContent = t('previewWords') + ': 0';
+        setPlaceholder('tab-list-input', t('tabListSearch'));
         // issue #119：选中字数若有显示，随语言切换重算文案（编辑器口径即时重算）
         if (this.cm && typeof this.updateSelectionCount === 'function') {
           this.updateSelectionCount(window.WordCount

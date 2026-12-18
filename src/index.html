@@ -488,6 +488,13 @@
             </div>
           </div>
           <button id="tab-scroll-right" class="tab-scroll-arrow hidden" title="向右滚动">&#9654;</button>
+          <button id="btn-tab-list" class="tab-list-btn" title="标签页列表 (Ctrl+Shift+B)" aria-label="标签页列表">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" y1="6" x2="10" y2="6"/><line x1="21" y1="12" x2="10" y2="12"/><line x1="21" y1="18" x2="10" y2="18"/><circle cx="5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="18" r="1" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <div id="tab-list-panel" class="tab-list-panel hidden">
+            <input id="tab-list-input" type="text" placeholder="搜索已打开的标签页…" autocomplete="off" spellcheck="false" />
+            <div id="tab-list-list" class="tab-list-list"></div>
+          </div>
         </div>
         <div class="editor-row">
           <div class="editor-pane" id="editor-pane">
@@ -1574,6 +1581,7 @@
 <script src="modules/katex-hint.js"></script>
 <script src="modules/editor-core.js"></script>
 <script src="modules/tabs.js"></script>
+<script src="modules/tab-list.js"></script>
 <script src="modules/find.js"></script>
 <script src="modules/misc-ui.js"></script>
 <script src="modules/files.js"></script>
