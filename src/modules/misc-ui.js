@@ -126,8 +126,17 @@
             return;
           }
   
-          if (isMarkdownLink(href)) {
+          // 先解码再判断：中文文件名会被渲染成百分号编码，# 有时也会变成 %23。
+          // 解码后必须把 #锚点 从文件名里切开，否则会去打开「中文.md#模块」。
+          const decodedHref = this.normalizeLinkHref(href);
+          const docLink = splitDocHref(decodedHref);
+          const fileHref = docLink.path;
+          const fragment = docLink.fragment;
+          if (isMarkdownLink(decodedHref)) {
             try {
+              const revealFragment = async () => {
+                if (fragment) await this._revealDocFragment(fragment);
+              };
               if (href.startsWith('http://') || href.startsWith('https://')) {
                 const resp = await fetch(href);
                 if (resp.ok) {
@@ -143,45 +152,47 @@
                 // 直接读取文件（不要 fetch webview 源，否则会被 SPA 回退返回 index.html）。
                 const tab = this.activeTab;
                 if (tab && tab.filePath) {
-                  const normHref = this.normalizeLinkHref(href);
                   // 简单文件名链接：可能是 bundled 资源（demo.md / guide.md 等，dev 项目根 /
                   // prod 资源目录）。先 read_bundled_file 探针——命中走 _openBundledFile
                   // （isBundled=true，否则 processImages 不启用 read_bundled_image_as_base64
                   // 回退，demo.md 内相对图片会显示失败框）；未命中（用户自己的笔记）再走下方
-                  // 本地路径，行为不变。
-                  if (!/[\/\\]/.test(normHref)) {
+                  // 本地路径，行为不变。探针只用文件名，不含 #锚点。
+                  if (!/[\/\\]/.test(fileHref)) {
                     try {
-                      const probe = await TauriApi.readBundledFile({ filename: normHref });
+                      const probe = await TauriApi.readBundledFile({ filename: fileHref });
                       const probeContent = probe && typeof probe === 'object' ? probe.content : probe;
                       if (probeContent && !probeContent.trim().startsWith('<!DOCTYPE') && !probeContent.trim().startsWith('<html')) {
-                        const probePath = probe && typeof probe === 'object' ? probe.path : normHref;
-                        await this._openBundledFile(href, probeContent, probePath);
+                        const probePath = probe && typeof probe === 'object' ? probe.path : fileHref;
+                        await this._openBundledFile(fileHref, probeContent, probePath);
+                        await revealFragment();
                         return;
                       }
                     } catch (_) { /* 非 bundled 资源，走下方本地路径 */ }
                   }
-                  const targetPath = resolveDocPath(tab.filePath, normHref);
+                  const targetPath = resolveDocPath(tab.filePath, fileHref);
                   const existingIndex = this.tabs.findIndex(t => t.filePath === targetPath);
                   if (existingIndex !== -1) {
-                    this.switchTab(existingIndex);
+                    await this.switchTab(existingIndex);
+                    await revealFragment();
                     return;
                   }
                   const content = await this.readFileNormalized(targetPath);
                   const name = targetPath.split(/[/\\]/).pop();
-                  this.addTab(name, content, targetPath);
+                  await this.addTab(name, content, targetPath);
                   this.activeTab.savedContent = content;
                   this.updateTabDisplay();
+                  await revealFragment();
                   return;
                 }
                 // 无活动文件（如「使用说明」等打包资源 Tab）：
                 // 1) 绝对路径链接（D:\... / D:/... / /...）直接用 Rust read_file 读取，不要走 fetch/URL；
                 // 2) 相对打包资源（如 demo.md）走专用命令 read_bundled_file，dev/prod 都能找到。
-                const normHref = this.normalizeLinkHref(href);
-                if (/^[a-zA-Z]:[\\/]/.test(normHref) || normHref.startsWith('/')) {
+                if (/^[a-zA-Z]:[\\/]/.test(fileHref) || fileHref.startsWith('/')) {
                   try {
-                    const content = await this.readFileNormalized(normHref);
+                    const content = await this.readFileNormalized(fileHref);
                     if (content && !content.trim().startsWith('<!DOCTYPE') && !content.trim().startsWith('<html')) {
-                      await this._openBundledFile(href, content, normHref);
+                      await this._openBundledFile(fileHref, content, fileHref);
+                      await revealFragment();
                       return;
                     }
                   } catch (err) {
@@ -193,15 +204,16 @@
                 // 相对打包资源（demo.md / screenshots/* 等）：read_bundled_file 在 dev 模式
                 // 回退到项目根读取，prod 模式从资源目录读取，统一入口。
                 try {
-                  const result = await TauriApi.readBundledFile({ filename: normHref });
+                  const result = await TauriApi.readBundledFile({ filename: fileHref });
                   // 返回 { content, path }：path 是实际读取到的本地路径，
                   // dev 模式 = 项目根（D:/project/tizu-mark/demo.md），
                   // 生产 = 资源目录（C:/Program Files/.../resources/demo.md）。
                   // 用它设 tab.filePath，让 demo.md 内的相对图片能按真实目录解析。
                   const content = result && typeof result === 'object' ? result.content : result;
-                  const realPath = result && typeof result === 'object' ? result.path : normHref;
+                  const realPath = result && typeof result === 'object' ? result.path : fileHref;
                   if (content && !content.trim().startsWith('<!DOCTYPE') && !content.trim().startsWith('<html')) {
-                    await this._openBundledFile(href, content, realPath);
+                    await this._openBundledFile(fileHref, content, realPath);
+                    await revealFragment();
                     return;
                   }
                 } catch (err) {
@@ -209,10 +221,10 @@
                   this.reportError('openLink', { params: { href }, error: err });
                 }
               } else {
-                const resp = await fetch(href);
+                const resp = await fetch(fileHref);
                 if (resp.ok) {
                   const content = await resp.text();
-                  const name = href.split(/[/\\]/).pop();
+                  const name = fileHref.split(/[/\\]/).pop();
                   this.addTab(name, content, null);
                   this.activeTab.savedContent = content;
                   this.updateTabDisplay();
@@ -236,6 +248,46 @@
           // 2026-11-28：兜底分支同样只走系统浏览器（openExternal 内部已处理失败提示），
           // 不再 window.open——那会在 Tauri 下开应用内 WebView 窗口。
           this.openExternal(href);
+      },
+      // 跨文档链接打开后，按 #锚点 定位到目标标题。
+      // 所见即所得走遮罩行号；阅读/源码按标题 id 对上源码行，并滚动预览。
+      async _revealDocFragment(fragment) {
+        if (!fragment) return;
+        let id = fragment;
+        try { id = decodeURIComponent(fragment); } catch (_) { /* 已是明文则保持 */ }
+        if (!id) return;
+        if (this.viewMode === 'wysiwyg' && this._wysiwygScrollToAnchor) {
+          this._wysiwygScrollToAnchor(id);
+          return;
+        }
+        let line = null;
+        try {
+          const content = this.cm ? this.cm.getValue() : '';
+          const headings = (typeof Outline !== 'undefined' && Outline.extractHeadings)
+            ? Outline.extractHeadings(content, { headingToId: (t) => this.headingToId(t) })
+            : [];
+          const hit = headings.find((h) => h.id === id);
+          if (hit) line = hit.line;
+        } catch (_) { /* 标题抽取失败则只尝试预览 DOM */ }
+        if (line != null && this.cm) {
+          this.cm.setCursor({ line, ch: 0 });
+          try {
+            const targetTop = this.cm.heightAtLine(line, 'local') - 80;
+            this.cm.scrollTo(0, Math.max(0, targetTop));
+          } catch (_) { /* 编辑器尚未布局时跳过滚动 */ }
+        }
+        if (!this.preview || !id) return;
+        let target = null;
+        try { target = this.preview.querySelector('#' + CSS.escape(id)); } catch (_) { return; }
+        if (!target) return;
+        const previewHeight = this.preview.clientHeight;
+        const targetRect = target.getBoundingClientRect();
+        const previewRect = this.preview.getBoundingClientRect();
+        const top = targetRect.top - previewRect.top + this.preview.scrollTop
+                  - (previewHeight / 2) + (targetRect.height / 2);
+        this.preview.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+        target.classList.add('footnote-flash');
+        setTimeout(() => target.classList.remove('footnote-flash'), 1300);
       },
       showImageLightbox(src) {
         this.showLightbox(src, 'image');
