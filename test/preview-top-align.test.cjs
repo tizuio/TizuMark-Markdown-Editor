@@ -28,9 +28,14 @@ test('preview-top-align: 首元素 margin-top 清零规则存在且带同款作�
   );
 });
 
-test('preview-top-align: 基类 .preview-content 的 padding 不被直接改动（阅读模式 32px 口径不受影响）', () => {
-  // 基类仍是 16px 24px；30px 只出现在带 :not 作用域的规则里
+test('preview-top-align: 基类 .preview-content 的 padding-top/bottom 不被直接改动（阅读模式 32px 口径不受影响）', () => {
+  // 基类 padding 被 issue #112 改为 --preview-padding 驱动（左右边距可设置、
+  // 封顶保内容最窄 480px，回退 24px）；30px 只出现在带 :not 作用域的规则里。
+  // 本用例守口径：基类仍是「上下 16px + 左右可调」结构，未被人直接改成 32px。
   const base = css.match(/\.preview-content \{[^}]*\}/);
   assert.ok(base, '基类 .preview-content 规则应存在');
-  assert.ok(base[0].includes('padding: 16px 24px'), '基类 padding 应保持 16px 24px');
+  assert.ok(
+    base[0].includes('padding: 16px min(var(--preview-padding, 24px)'),
+    '基类 padding 应保持 16px + min(var(--preview-padding,24px),…) 口径'
+  );
 });

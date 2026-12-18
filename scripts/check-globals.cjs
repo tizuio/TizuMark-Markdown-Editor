@@ -44,6 +44,8 @@ const KNOWN_GLOBALS = new Set([
   'TMLifecycle', 'TMToolbar', 'TMEmptyHint', 'TMWysiwyg',
   'TMCodeFold', // 源码模式区块折叠的纯函数范围规则（无 mixin，仅暴露 rangeFinder 等）
   'TMKatexHint', // KaTeX 命令补全（词表/上下文守卫/snippet 展开）
+  'TMImeAnchor', // IME 锚点修补（2026-12 引入，登记漏了导致 check-globals 护栏误报）
+  'TMTabList', // 标签页列表面板（2026-12-18 引入，Chrome 搜索标签页同款）
 ]);
 
 // 不锚行首：\bwindow\.[A-Z][A-Za-z0-9]*\s*=
