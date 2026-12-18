@@ -17,6 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        # release-notes 测试依赖 git 历史 + tags 找基准 tag（浅克隆下 lastTag 退化为
+        # git log HEAD，若 HEAD 恰为内部发布提交会误报「应有至少 1 条可见提交」）
+        with:
+          fetch-depth: 0
 
       - name: Setup Node 22 (LTS)
         uses: actions/setup-node@v7
