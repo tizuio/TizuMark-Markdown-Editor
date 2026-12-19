@@ -1750,7 +1750,7 @@
       // cm.refresh 全量重测 + scrollTo），大文档几百块 × 3 = 主线程被刷新风暴占满，
       // 「点击所见即所得软件卡住没反应」。只有块里真有对应内容的才启动 pass + 刷新。
       const hasImg = node.querySelector && node.querySelector('img') != null;
-      const hasMmd = node.querySelector && node.querySelector('code.language-mermaid') != null;
+      const hasMmd = node.querySelector && node.querySelector('code.language-mermaid, code.language-flowchart, code.language-mmd') != null;
       const hasToc = node.querySelectorAll
         && Array.from(node.querySelectorAll('p')).some((p) => /^\[TOC\]$/i.test((p.textContent || '').trim()));
       // 图片：相对路径 → 本地读盘 base64（RenderPost 共享 stage；与阅读模式同一纯函数、同一缓存）

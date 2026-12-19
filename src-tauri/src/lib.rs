@@ -6,7 +6,6 @@ use encoding_rs::GB18030;
 use std::sync::Mutex;
 use notify::{Watcher, RecursiveMode, RecommendedWatcher, Config as NotifyConfig, Event as NotifyEvent};
 use tauri::{Emitter, Manager, Url};
-use tauri_plugin_shell::ShellExt;
 use tauri::path::BaseDirectory;
 use tauri::WindowEvent;
 use tauri::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState};
@@ -37,7 +36,29 @@ fn open_devtools(app_handle: tauri::AppHandle) {
 
 #[tauri::command]
 fn get_cli_args() -> Vec<String> {
-    std::env::args().skip(1).collect()
+    let cwd = std::env::current_dir().unwrap_or_default();
+    resolve_open_paths(std::env::args().skip(1).collect(), &cwd)
+}
+
+// Pending shell-open requests survive a hidden window, an unregistered listener,
+// or a main WebView still restoring its previous session. The event is only a wakeup.
+static PENDING_FILE_OPENS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+#[tauri::command]
+fn take_pending_file_opens(window: tauri::WebviewWindow) -> Vec<String> {
+    if window.label() != "main" {
+        return Vec::new();
+    }
+    let mut pending = PENDING_FILE_OPENS.lock().unwrap_or_else(|e| e.into_inner());
+    std::mem::take(&mut *pending)
+}
+
+fn resolve_open_paths(paths: Vec<String>, cwd: &std::path::Path) -> Vec<String> {
+    paths.into_iter().filter(|p| !p.is_empty() && !p.starts_with('-')).map(|p| {
+        let path = std::path::PathBuf::from(p);
+        let absolute = if path.is_absolute() { path } else { cwd.join(path) };
+        absolute.to_string_lossy().into_owned()
+    }).collect()
 }
 
 // 从单实例回调的完整 argv 中取出待打开文件：跳过 argv[0]（可执行文件路径本身）。
@@ -343,10 +364,12 @@ fn allow_navigation(url: &Url, open_external: impl FnOnce(&str)) -> bool {
 // 定义的主窗口与前端创建的 editor-* 分离窗口）生效——Builder 本身无 on_navigation 方法。
 fn navigation_guard_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("navigation-guard")
-        .on_navigation(|webview, url| {
+        .on_navigation(|_webview, url| {
             allow_navigation(url, |target| {
-                // app_handle 实现 Manager → ShellExt::shell() 可用；shell:allow-open 已在 capabilities 授权
-                let _ = webview.app_handle().shell().open(target, None);
+                // Rust 导航守卫仅允许 http(s)/mailto/tel 外链进入此处。
+                // 原 Shell::open(target, None) 的 Rust 分支就是调用 open::that_detached。
+                // 直接使用同一锁定依赖，避免已弃用 API；前端 Shell IPC 和权限保持原样。
+                let _ = open::that_detached(target);
             })
         })
         .build()
@@ -658,7 +681,7 @@ fn search_in_files_impl(
     };
     let pattern_lower = pattern.to_lowercase();
     let exts: Vec<String> = if extensions.is_empty() {
-        vec!["md".into(), "markdown".into(), "txt".into()]
+        vec!["md".into(), "markdown".into(), "mmd".into(), "mermaid".into(), "txt".into()]
     } else {
         extensions.iter().map(|e| e.to_lowercase()).collect()
     };
@@ -1323,7 +1346,7 @@ fn repair_file_association() {
     use winreg::RegKey;
 
     const PROGID: &str = "Markdown";
-    const EXTS: [&str; 2] = [".md", ".markdown"];
+    const EXTS: [&str; 4] = [".md", ".markdown", ".mmd", ".mermaid"];
 
     // 当前可执行文件路径（例如 C:\...\TizuMark\tizumark.exe）
     let Ok(exe) = std::env::current_exe().map(|p| p.to_string_lossy().to_string()) else {
@@ -1587,6 +1610,21 @@ fn heading_to_id(text: &str) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Register single-instance first so later launches are forwarded before other plugins initialize.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let paths = resolve_open_paths(files_from_args(argv), std::path::Path::new(&cwd));
+            let has_paths = !paths.is_empty();
+            if has_paths {
+                // Queue before notifying. The main frontend atomically drains this queue.
+                PENDING_FILE_OPENS.lock().unwrap_or_else(|e| e.into_inner()).extend(paths);
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                show_window(&window);
+                if has_paths {
+                    let _ = window.emit_to("main", "file-open", ());
+                }
+            }
+        }))
         // 分离编辑器窗口（editor-*）几何由前端建窗时显式级联传入（multi-window.cascadeGeometry），
         // 不纳入 window-state 的按 label 存取——label 编号复用空位，残留状态会张冠李戴。
         .plugin(tauri_plugin_window_state::Builder::default()
@@ -1599,16 +1637,6 @@ pub fn run() {
         // 覆盖主窗口 + editor-* 分离窗口，拦外链交系统浏览器，防跳走后标题栏消失/关不掉）
         .plugin(navigation_guard_plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                show_window(&window);
-                // files_from_args 滤掉 argv[0]（第二实例 exe 自身路径），
-                // 避免前端误把 exe 当文件打开；与 get_cli_args 的 skip(1) 对齐。
-                // emit_to("main") 定向：file-open 是主窗口职责，多窗口下广播会让每个
-                // 分离窗口都重复开一次文件（设计定案 7）。
-                let _ = window.emit_to("main", "file-open", files_from_args(argv));
-            }
-        }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -1673,6 +1701,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_devtools,
             get_cli_args,
+            take_pending_file_opens,
             list_editor_windows,
             set_window_behavior,
             set_close_to_tray_shortcut,
@@ -2323,6 +2352,19 @@ fn test_build_cdp_print_params_outline_disabled() {
                 "链接注解应有跳转目标（/Dest 或 /A）"
             );
         }
+    }
+
+    #[test]
+    fn test_resolve_open_paths_relative_and_flags() {
+        let cwd = std::env::current_dir().unwrap();
+        let path = cwd.join("folder").join("a b.md");
+        let result = resolve_open_paths(
+            vec!["--flag".into(), "".into(), "folder/a b.md".into(), path.to_string_lossy().into_owned()],
+            &cwd,
+        );
+        assert_eq!(result.len(), 2);
+        assert_eq!(std::path::Path::new(&result[0]), path.as_path());
+        assert_eq!(std::path::Path::new(&result[1]), path.as_path());
     }
 
     #[test]

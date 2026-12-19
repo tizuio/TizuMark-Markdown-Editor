@@ -13,7 +13,7 @@
   function isMarkdownLink(href) {
     if (!href) return false;
     const clean = href.split('#')[0].split('?')[0];
-    return /\.(md|markdown|mdx)$/i.test(clean);
+    return /\.(md|markdown|mdx|mmd|mermaid)$/i.test(clean);
   }
 
   // 相对当前文档所在目录，把 href 解析为绝对路径。

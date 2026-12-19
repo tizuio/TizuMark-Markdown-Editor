@@ -18,6 +18,8 @@ tauri = { version = "2.5", features = ["tray-icon", "devtools"] }
 tauri-plugin-dialog = "2.2"
 tauri-plugin-fs = "2.2"
 tauri-plugin-shell = "2.2"
+# 与原 Shell 插件共享 Cargo.lock 中的系统打开库，不新增传递依赖。
+open = "=5.3.5"
 tauri-plugin-single-instance = "2"
 # 「关闭到托盘」OS 级全局热键：窗口隐藏到托盘后前端 keydown 收不到按键，只能靠
 # 系统级热键唤回窗口（见 lib.rs set_close_to_tray_shortcut / toggle_main_window）

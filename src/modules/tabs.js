@@ -28,6 +28,7 @@
           }
         }
         if (empty && this.preview) this.preview.innerHTML = '';
+        if (empty && this.cm && this.cm.clearHistory) this.cm.clearHistory();
         for (const id of DOC_REQUIRED_BUTTON_IDS) {
           const el = document.getElementById(id);
           if (!el) continue;
@@ -134,11 +135,12 @@
         setTimeout(() => this._resumeScroll(), 0);
       },
       async switchTab(index) {
-        if (index === this.activeTabIndex || index < 0 || index >= this.tabs.length) return;
+        if (index < 0 || index >= this.tabs.length) return;
+        if (index === this.activeTabIndex) { this.revealActiveTab?.(); return; }
   
         this._largeFileNoticeDismissed = false;
-        this._previewFocusLine = 0;
-        this.previewWindow = null;
+        clearTimeout(this._viewModeRestoreTimer);
+        this._pendingSwitchAnchorLine = null;
         // 空态（tabs=[] / activeTabIndex=-1）下 CM 被置为只读；建立第一个标签时先解除，
         // 否则 setValue 虽能写入，用户随后却无法编辑。
         if (this.cm && this.cm.getOption && this.cm.getOption('readOnly')) {
@@ -154,13 +156,21 @@
         try {
           const oldTab = this.activeTab;
           if (oldTab) {
+            if (this._wysiwygCellEditing && this._wysiwygEndCellEdit) this._wysiwygEndCellEdit(true);
             oldTab.content = this.cm.getValue();
+            if (oldTab.kind !== 'image' && this.cm.getHistory) {
+              oldTab._editHistory = { content: oldTab.content, history: this.cm.getHistory() };
+            }
             oldTab.cursorPos = this.cm.getCursor();
             oldTab.scrollPos = { top: this.cm.getScrollInfo().top, left: this.cm.getScrollInfo().left };
             oldTab.previewScrollTop = this.preview.scrollTop;
+            const anchor = this._captureReadingAnchor?.();
+            oldTab._previewFocusLine = anchor && anchor.previewLine != null
+              ? Math.max(0, anchor.previewLine - 1) : (this._previewFocusLine || 0);
           }
-  
+          this.previewWindow = null;
           this.activeTabIndex = index;
+          this._previewFocusLine = this.activeTab._previewFocusLine || 0;
           const newTab = this.activeTab;
           // 编辑器字号为全局（editorZoom），切 tab 不改变字号
           this.hideZoomHint();
@@ -187,14 +197,20 @@
           }
           clearTimeout(this.debounceTimer);
           this.cm.setCursor(restoreCursor);
-          this.cm.clearHistory();
-  
+          this.restoreDocumentHistory(newTab);
+
           this.updateTabDisplay();
+          this.revealActiveTab?.();
           await this.updatePreview();
           // 统一恢复该 tab 记忆的编辑器/预览滚动位置。临时关闭滚动同步，避免恢复过程中
           // 程序化滚动事件互相重定位（分屏 + 滚动同步开启时预览会被编辑器同步覆盖，
           // 表现为「切换后预览/页面跳到别处」）。
           this._restoreSwitchScroll(restoreScroll, restorePreviewTop);
+          // setValue / cursor and preview events can overwrite the stored snapshot.
+          // Keep the saved position available for the deferred view-mode layout pass.
+          newTab.cursorPos = { ...restoreCursor };
+          newTab.scrollPos = { ...restoreScroll };
+          newTab.previewScrollTop = restorePreviewTop;
           this.updateWordCount();
           this.updateOutline();
           this.updateExternalChangeBanner();
@@ -204,12 +220,22 @@
           if (needsPaneLoad) this._endPaneLoad();
         }
       },
+      // History belongs to a single document. Never undo into the previous tab's source.
+      restoreDocumentHistory(tab) {
+        this.cm.clearHistory?.();
+        if (tab && tab._editHistory && this.cm.getValue &&
+            tab._editHistory.content === this.cm.getValue() && this.cm.setHistory) {
+          this.cm.setHistory(tab._editHistory.history);
+        }
+        this.refreshDocumentActions?.();
+      },
       async addTab(name = '', content = '', filePath = null, kind = 'markdown') {
         const defaultName = this.t('untitled');
         if (!name || name === defaultName) {
           name = `${defaultName}${this.untitledCounter++}`;
         }
         content = content.replace(/\r\n/g, '\n');
+        if (filePath && window.FileTypes) kind = window.FileTypes.classifyFile(filePath);
         const tab = new Tab(name, content, filePath, kind);
         this.tabs.push(tab);
         this.refreshFileMeta(tab);
@@ -237,6 +263,7 @@
                 const picked = await dialogSave({
                   filters: [
                     { name: 'Markdown', extensions: ['md'] },
+                  { name: 'Mermaid', extensions: ['mmd', 'mermaid'] },
                     { name: this.t('allFiles'), extensions: ['*'] }
                   ]
                 });
@@ -267,6 +294,7 @@
       // 空态口径不变：允许 0 标签，-1 是「无活动文档」哨兵，清空交给 updateTabBar() 末尾
       // 的 _applyEmptyState()，避免重复 setValue 触发 CM 事件。
       async _removeTabNoPrompt(tab, removeIndex) {
+        const previousActive = this.activeTab;
         if (this._externalQueue) this._externalQueue = this._externalQueue.filter(t => t !== tab);
         this.tabs.splice(removeIndex, 1);
         if (this.tabs.length === 0) {
@@ -279,11 +307,13 @@
           }
         }
         this.updateTabBar();
-        if (this.tabs.length > 0) {
+        if (this.tabs.length > 0 && previousActive !== this.activeTab) {
           await this.ensureTabLoaded(this.activeTab);
           this.cm.setValue(this.activeTab.content || '');
           this.cm.setCursor(this.activeTab.cursorPos || { line: 0, ch: 0 });
+          this.restoreDocumentHistory(this.activeTab);
           this.updatePreview();
+          this.syncViewModeToTab?.();
         }
         this.saveSession();
       },
@@ -695,6 +725,7 @@
         if (addBtn) tabBar.appendChild(addBtn);
         // Refresh scroll arrows after tabs change
         if (this.updateTabScrollArrows) this.updateTabScrollArrows();
+        this.refreshDocumentChrome?.(true);
         // 空态显隐、CM 只读、按钮置灰统一在此收敛
         this._applyEmptyState();
       },
@@ -703,8 +734,12 @@
         tabs.forEach((tab, i) => {
           if (i >= this.tabs.length) return;
           tab.className = `tab${i === this.activeTabIndex ? ' active' : ''}${this.tabs[i].isModified ? ' modified' : ''}${this.tabs[i].pendingExternalChange ? ' external-change' : ''}`;
-          tab.querySelector('.tab-name').textContent = this.tabs[i].name;
+          const name = tab.querySelector('.tab-name');
+          if (name.textContent !== this.tabs[i].name) name.textContent = this.tabs[i].name;
+          tab.title = this.tabs[i].filePath || this.tabs[i].name;
+          tab.setAttribute('aria-selected', String(i === this.activeTabIndex));
         });
+        this.refreshDocumentChrome?.();
       },
       async closeOtherTabs(keepIndex) {
         if (keepIndex < 0 || keepIndex >= this.tabs.length) return;
@@ -723,17 +758,25 @@
             for (const tab of otherModified) {
               tab.content = tab.savedContent;
             }
-            this.cm.setValue(this.activeTab.content);
+            if (this.activeTab !== this.tabs[keepIndex]) {
+              this.cm.setValue(this.activeTab.content);
+              this.cm.clearHistory?.();
+            }
             this.updateTabDisplay();
             this.updatePreview();
           }
         }
         const tab = this.tabs[keepIndex];
+        const previousActive = this.activeTab;
         this.tabs = [tab];
         this.activeTabIndex = 0;
         await this.ensureTabLoaded(tab);
-        this.cm.setValue(tab.content || '');
-        this.cm.setCursor(tab.cursorPos || { line: 0, ch: 0 });
+        if (previousActive !== tab) {
+          this.cm.setValue(tab.content || '');
+          this.cm.setCursor(tab.cursorPos || { line: 0, ch: 0 });
+          this.restoreDocumentHistory(tab);
+          this.syncViewModeToTab?.();
+        }
         this.updateTabBar();
         this.updatePreview();
         this.saveSession();

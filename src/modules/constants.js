@@ -111,7 +111,7 @@
       this.content = content;
       this.savedContent = content;
       this.filePath = filePath;
-      // 类型：'markdown' | 'image' | 'text' | 'unsupported'（unsupported 不进 Tab，仅用于判断）
+      // 类型：'markdown' | 'mermaid' | 'image' | 'text' | 'unsupported'（unsupported 不进 Tab，仅用于判断）
       this.kind = kind;
       this.cursorPos = { line: 0, ch: 0 };
       this.scrollPos = { top: 0, left: 0 };

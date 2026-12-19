@@ -1006,7 +1006,7 @@
         try {
           const path = await dialogSave({
             defaultPath: this.activeTab.filePath
-              ? this.activeTab.filePath.replace(/\.md$/, '.html')
+              ? this.activeTab.filePath.replace(/\.[^./\\]+$/, '.html')
               : 'export.html',
             filters: [{ name: 'HTML', extensions: ['html'] }]
           });
@@ -1367,7 +1367,7 @@
           } catch (_e) { /* 帧回调超时：照常继续 */ }
 
           const defaultName = this.activeTab.filePath
-            ? this.activeTab.filePath.replace(/\.md$/, '.docx')
+            ? this.activeTab.filePath.replace(/\.[^./\\]+$/, '.docx')
             : 'export.docx';
           let path = null;
           try {

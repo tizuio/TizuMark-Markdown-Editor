@@ -93,6 +93,7 @@
         const folderPathEl = document.getElementById('folder-path');
         if (filesHeader) {
           filesHeader.addEventListener('click', async () => {
+            this.showOpenedDocuments?.(false);
             await this.openFolder();
           });
         }
@@ -1181,7 +1182,7 @@
         let left = r.left + r.width / 2 - tw / 2;
         left = Math.max(8, Math.min(left, window.innerWidth - tw - 8));
         tip.style.left = left + 'px';
-        tip.style.top = (r.bottom + 8) + 'px';
+        tip.style.top = Math.max(8, r.top - tip.offsetHeight - 8) + 'px';
       };
       tabs.querySelectorAll('.view-mode-tab').forEach((btn) => {
         btn.addEventListener('mouseenter', () => showFor(btn));

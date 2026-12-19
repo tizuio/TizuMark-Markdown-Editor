@@ -126,9 +126,7 @@ class MarkdownEditor {
     this.updateWordCount();
     // 多窗口：分离窗口不自动检查更新（反目标：每个分离窗口 5s 后各弹一份更新框）；
     // 菜单手动「检查更新」保留（installUpdate 已拒分离窗口执行）。
-    if (!(window.__tizumarkBoot && window.__tizumarkBoot.detached)) {
-      setTimeout(() => this.checkUpdate(false), 5000);
-    }
+    // Local Mermaid test build: official updates would overwrite these changes.
     this.updateSideButtons();
     this.initBackendHealth();
     this.applyLanguage();
@@ -367,6 +365,15 @@ class MarkdownEditor {
       case 'insert-quote': this.insertLinePrefix('> '); break;
       case 'insert-math-block': this.insertBlock('$$\nE = mc^2\n$$', 3); break;
       case 'insert-mermaid': this.insertBlock('```mermaid\ngraph TD\n    A[开始] --> B[结束]\n```', 11); break;
+      case 'insert-flowchart': {
+        const raw = this.activeTab && this.activeTab.kind === 'mermaid';
+        const graph = 'flowchart LR\n    A[开始] --> B[结束]';
+        const template = raw
+          ? (this.cm.getValue().trim() ? '    A[开始] --> B[结束]' : graph)
+          : '```flowchart\n' + graph + '\n```';
+        this.insertBlock(template, template.indexOf('A[开始]'));
+        break;
+      }
       case 'insert-hr': this.insertBlock('---'); break;
       case 'insert-toc': this.insertBlock('[TOC]'); break;
 
@@ -631,26 +638,46 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (window.editor) window.editor._handleFolderWatchError(event);
     });
 
-    // file-open 仅主窗口注册：single_instance 的 argv 定向 emit 给 main（Rust 已改 emit_to），
-    // 分离窗口注册会重复开文件（设计定案 7）
+    // Explorer/single-instance requests: a native FIFO queue is authoritative;
+    // the event is a wakeup, and a periodic drain recovers missed notifications.
+    // Do not dispatch until the initial workspace/session has been restored.
+    let externalOpenReady = false;
+    let externalOpenRunning = null;
+    const legacyOpenQueue = [];
+    const drainExternalFileOpens = () => {
+      if (!externalOpenReady || boot.detached) return Promise.resolve();
+      if (externalOpenRunning) return externalOpenRunning;
+      externalOpenRunning = Promise.resolve().then(async () => {
+        for (;;) {
+          const paths = legacyOpenQueue.splice(0);
+          try {
+            const pending = await TauriApi.takePendingFileOpens();
+            if (Array.isArray(pending)) paths.push(...pending);
+          } catch (err) {
+            // An old backend or browser-only preview may not expose this command.
+            // Existing payload-based events can still be processed.
+          }
+          if (!paths.length) break;
+          try {
+            const w = TauriApi.currentWindow();
+            await w.unminimize();
+            await w.show();
+            await w.setFocus();
+          } catch (_) {}
+          await window.editor.openPathsSmart(paths);
+          window.editor.revealActiveTab?.();
+        }
+      }).catch(err => console.error('[TizuMark] External file open failed', err))
+        .finally(() => { externalOpenRunning = null; });
+      return externalOpenRunning;
+    };
     if (!boot.detached) {
-      await TauriApi.onEvent('file-open', async (event) => {
-        const args = event.payload;
-        if (!args || args.length === 0) return;
-
-      try {
-        const w = TauriApi.currentWindow();
-        await w.unminimize();
-        await w.show();
-        await w.setFocus();
-      } catch (_) {}
-
-      // 二次实例传参：目录进工作区（已有不同工作区时弹确认），文件开 tab。
-      // 注意：不要在此先 showLoading——加载遮罩 z-index(10000) 会盖住确认框，
-      // 导致切换工作区确认框点不到而卡在加载页；加载由 openFolderPath 内部负责。
-      await window.editor.openPathsSmart(args);
-    });
-    } // if (!boot.detached) file-open 门闭合
+      await TauriApi.onEvent('file-open', (event) => {
+        // Legacy payload support; the new backend sends null and queues the paths.
+        if (Array.isArray(event.payload)) legacyOpenQueue.push(...event.payload);
+        return drainExternalFileOpens();
+      });
+    }
 
     updateLoadingProgress(85, tInit('progressLoadingFile'));
     if (boot.detached) {
@@ -703,7 +730,7 @@ window.addEventListener('DOMContentLoaded', async () => {
             currentVersion = await TauriApi.getVersion();
           } catch (_) { /* fallback 到静默跳过 */ }
           if (isFirstLaunch || (currentVersion && lastVersion !== currentVersion)) {
-            window.editor.openUserGuide();
+            await window.editor.openUserGuide();
             // 同步打开 demo.md（使用说明内嵌的 demo.md 链接已可手动点开，
             // 此处自动打开省去用户多一步点击）
             try {
@@ -727,6 +754,13 @@ window.addEventListener('DOMContentLoaded', async () => {
       }
     } // if (boot.detached) 主/分离窗口恢复分支闭合
 
+    if (!boot.detached) {
+      externalOpenReady = true;
+      await drainExternalFileOpens();
+      // Also expose a wakeup for the main window's return to the foreground.
+      window.addEventListener('focus', () => { void drainExternalFileOpens(); });
+      if (TauriApi.isAvailable()) window.setInterval(() => { void drainExternalFileOpens(); }, 1500);
+    }
     updateLoadingProgress(100, tInit('progressReady'));
     await window.editor.initFileWatcher();
     await new Promise(r => setTimeout(r, 300));

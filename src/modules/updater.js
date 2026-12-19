@@ -161,6 +161,11 @@
         } catch (_) {}
       },
       async checkUpdate(showUpToDate = false) {
+        // Local patch build: prevent unintentionally replacing it with the official release.
+        if (window.TIZUMARK_LOCAL_MERMAID_BUILD !== false) {
+          if (showUpToDate) this.showToast('Mermaid 12 local build: official updates disabled.', 'info');
+          return;
+        }
         const checkId = (this._updateCheckId || 0) + 1;
         this._updateCheckId = checkId;
         this._updateDismissed = false;

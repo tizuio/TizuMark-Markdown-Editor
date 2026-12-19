@@ -134,7 +134,9 @@
     try {
       const content = this.app.cm.getValue();
         const totalLines = content.split('\n').length;
-        const isLarge = content.length > MAX_PREVIEW_CHARS || totalLines > MAX_PREVIEW_LINES;
+        const isMermaidFile = _tabKind === 'mermaid';
+        // Diagram text is indivisible; never slice a raw Mermaid document into Markdown windows.
+        const isLarge = !isMermaidFile && (content.length > MAX_PREVIEW_CHARS || totalLines > MAX_PREVIEW_LINES);
 
         // 大文档重渲染耗时明显：在加载层可见时由本函数接管其生命周期（引用计数），
         // 仅在「显式打开/切换/视图切换/大纲跳转」等非滚动、非打字触发的重渲染时显示 loading；
@@ -166,7 +168,7 @@
         }
 
 
-        const hasToc = content.includes('[TOC]') || content.includes('[toc]');
+        const hasToc = !isMermaidFile && (content.includes('[TOC]') || content.includes('[toc]'));
         let tocHtml = '';
         if (hasToc) {
           tocHtml = await TauriApi.generateToc({ content });
@@ -183,10 +185,12 @@
         // P0-0d 产物韧性：unified-bundle.js 缺失/加载失败时，这里原本是裸 ReferenceError
         // （"UnifiedRenderer is not defined"），对使用者毫无指引。改抛可操作错误，
         // 由 P0-1 的全局兜底渲染成错误条。
-        if (typeof UnifiedRenderer === 'undefined' || !UnifiedRenderer || typeof UnifiedRenderer.renderMarkdown !== 'function') {
+        if (!isMermaidFile && (typeof UnifiedRenderer === 'undefined' || !UnifiedRenderer || typeof UnifiedRenderer.renderMarkdown !== 'function')) {
           throw new Error('渲染器未构建或加载失败（src/lib/unified-bundle.js），请运行 npm run build:renderer');
         }
-        const html = UnifiedRenderer.renderMarkdown(renderContent, { softBreaks: this.app.settings.softBreaks, tabSize: this.app.settings.tabSize, extendedSyntax: this.app.settings.extendedSyntax });
+        const html = isMermaidFile
+          ? (content.trim() ? '<pre data-source-line="1"><code class="language-mermaid" data-source-line="1">' + this.app.escapeHtml(content.replace(/^\uFEFF/, '')) + '</code></pre>' : '')
+          : UnifiedRenderer.renderMarkdown(renderContent, { softBreaks: this.app.settings.softBreaks, tabSize: this.app.settings.tabSize, extendedSyntax: this.app.settings.extendedSyntax });
         if (gen !== this.app._renderGeneration) return;
 
         let finalHtml = html;
@@ -195,7 +199,7 @@
         }
 
         // 内嵌 base64 图片改为按内容缓存的 Blob URL，避免每次重渲染重复解码（大文档多图时是关键性能点）
-        finalHtml = finalHtml.replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g, (m) => this.app.getCachedImageURL(m));
+        if (!isMermaidFile) finalHtml = finalHtml.replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g, (m) => this.app.getCachedImageURL(m));
 
         // 滑动窗口：渲染的是切片后的源码，需把 data-source-line 还原为绝对行号（与编辑区一致），
         // 否则大纲锚点 / 滚动定位会错位
