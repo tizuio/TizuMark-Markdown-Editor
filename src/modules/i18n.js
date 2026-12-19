@@ -81,6 +81,12 @@
         setText('status-text', t('ready'));
         document.getElementById('word-count').textContent = t('words') + ': 0';
         document.getElementById('preview-word-count').textContent = t('previewWords') + ': 0';
+        setPlaceholder('tab-list-input', t('tabListSearch'));
+        // issue #119：选中字数若有显示，随语言切换重算文案（编辑器口径即时重算）
+        if (this.cm && typeof this.updateSelectionCount === 'function') {
+          this.updateSelectionCount(window.WordCount
+            ? WordCount.countSelectionStats(this.cm.getSelections()) : null);
+        }
         document.getElementById('line-count').textContent = t('lines') + ': 0';
         if (this.cm) {
           const cur = this.cm.getCursor();
@@ -168,6 +174,8 @@
         if (tabSizeHint) tabSizeHint.textContent = t('tabSizeHint');
         const codeScrollHint = document.querySelector('#setting-code-scroll-hint .hint-text');
         if (codeScrollHint) codeScrollHint.textContent = t('codeScrollHint');
+        const scrollSyncHint = document.querySelector('#setting-scroll-sync-hint .hint-text');
+        if (scrollSyncHint) scrollSyncHint.textContent = t('scrollSyncHint');
         const trayHint = document.querySelector('#setting-show-tray-icon-hint .hint-text');
         if (trayHint) trayHint.textContent = t('showTrayIconHint');
         const allFilesHint = document.querySelector('#setting-show-all-files-hint .hint-text');

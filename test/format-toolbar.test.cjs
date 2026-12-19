@@ -235,3 +235,58 @@ test('format: 点击格式工具栏下拉项后菜单强制隐藏，鼠标移出
     assert.ok(!menu.classList.contains('force-hide'), '鼠标移出后 force-hide 应被清除');
   } finally { cleanup(w); }
 });
+
+test('format: 链接对话框协议下拉——默认 https，输入裸域名自动拼前缀', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    assert.ok(ed._linkSchemeSelect, '链接协议下拉应已初始化');
+    assert.strictEqual(ed._linkSchemeSelect.getValue(), 'https://', '默认协议应为 https://');
+    setContent(ed, '');
+    ed.cm.setCursor({ line: 0, ch: 0 });
+    w.document.getElementById('insert-link-text').value = '百度';
+    w.document.getElementById('insert-link-url').value = 'www.baidu.com';
+    w.document.getElementById('insert-link-ok').click();
+    assert.strictEqual(ed.cm.getValue(), '[百度](https://www.baidu.com)', '裸域名应拼上所选协议前缀');
+    assert.ok(w.document.getElementById('insert-link-dialog').classList.contains('hidden'), '确认后对话框应关闭');
+  } finally { cleanup(w); }
+});
+
+test('format: 链接对话框协议切换 http + 完整 URL 原样（防双前缀）', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    // 切到 http:// 再插入
+    setContent(ed, '');
+    ed.cm.setCursor({ line: 0, ch: 0 });
+    ed._linkSchemeSelect.setValue('http://');
+    w.document.getElementById('insert-link-text').value = '';
+    w.document.getElementById('insert-link-url').value = '192.168.1.10:8080/app';
+    w.document.getElementById('insert-link-ok').click();
+    assert.ok(ed.cm.getValue().includes('[192.168.1.10:8080/app](http://192.168.1.10:8080/app)'),
+      '无文本时显示文本取输入值，URL 应带 http 前缀');
+
+    // 用户已带协议的完整 URL：原样使用不双拼
+    setContent(ed, '');
+    ed.cm.setCursor({ line: 0, ch: 0 });
+    w.document.getElementById('insert-link-text').value = 'Mail';
+    w.document.getElementById('insert-link-url').value = 'mailto:a@b.com';
+    w.document.getElementById('insert-link-ok').click();
+    assert.ok(ed.cm.getValue().includes('[Mail](mailto:a@b.com)'), '自带协议的 URL 应原样插入');
+  } finally { cleanup(w); }
+});
+
+test('format: 剪贴板完整 URL 拆协议进下拉，输入框只留域名/路径', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    // mock 剪贴板：jsdom 无 clipboard API
+    Object.defineProperty(w.navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: async () => 'http://example.com/docs/page' },
+    });
+    ed.showInsertLinkDialog();
+    await delay(50);
+    assert.strictEqual(ed._linkSchemeSelect.getValue(), 'http://', '协议下拉应取剪贴板 URL 的前缀');
+    assert.strictEqual(w.document.getElementById('insert-link-url').value, 'example.com/docs/page',
+      '输入框应只含去掉协议后的部分');
+    delete w.navigator.clipboard;
+  } finally { cleanup(w); }
+});

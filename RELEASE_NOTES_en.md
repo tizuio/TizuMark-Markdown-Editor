@@ -1,42 +1,45 @@
 ## ⬇️ Download
 
-> **🏆 Recommended for most users:** [⬇ TizuMark_1.2.8_x64-setup.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.8/TizuMark_1.2.8_x64-setup.exe)
+> **🏆 Recommended for most users:** [⬇ TizuMark_1.2.9_x64-setup.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64-setup.exe)
 >
-> **🛠 Enterprise/bulk deployment:** [⬇ TizuMark_1.2.8_x64_en-US.msi](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.8/TizuMark_1.2.8_x64_en-US.msi)
+> **🛠 Enterprise/bulk deployment:** [⬇ TizuMark_1.2.9_x64_en-US.msi](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64_en-US.msi)
 >
-> **📦 Portable (no install):** [⬇ TizuMark_1.2.8_x64.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.8/TizuMark_1.2.8_x64.exe)
+> **📦 Portable (no install):** [⬇ TizuMark_1.2.9_x64.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64.exe)
 
 ### Package Comparison
 
 | Package | Audience | Notes |
 |---------|---------|------|
 | ⭐ **NSIS installer (.exe)** — **Recommended** | Most Windows users | Traditional setup wizard: custom install path, desktop shortcut, file association. |
-| **MSI installer (.msi)** | Enterprise IT admins | Standard Windows Installer: group policy deployment, silent install (`msiexec /i TizuMark_1.2.8_x64_en-US.msi /qn`). |
+| **MSI installer (.msi)** | Enterprise IT admins | Standard Windows Installer: group policy deployment, silent install (`msiexec /i TizuMark_1.2.9_x64_en-US.msi /qn`). |
 | **Portable (.exe)** | Portable-use lovers | Single file, no installation, no registry writes. |
 
 ---
 
-## ✨ v1.2.8 Changelog
+## ✨ v1.2.9 Changelog
 
 ### Added
 
-- KaTeX command completion: type `\` for nearly a thousand commands, with fractions, roots, Greek letters and big operators ranked first; Tab steps through argument placeholders, and every completion includes its required arguments.
-- Per-folder sessions: each workspace folder remembers its own tabs and sidebar expansion state.
-- Safe new files: creating a file with an existing name auto-renames it instead of overwriting; a failed disk write no longer loses your edits.
-- New setting: collapse the preview pane by default in source mode.
+- Tab list panel: click the list button on the tab bar or press Ctrl+Shift+B to fuzzy-search open tabs by name/folder, switch with ↑↓+Enter, close inline with ×, hover for the full path.
+- Selection word count: selecting text in the editor or preview now shows "selected characters" in the status bar, including per-cursor counts for multi-selection.
+- Insert-link dialog gains a scheme dropdown (http / https custom dropdown).
+- Custom body padding setting (merged into max-width; auto-converges when the window is too narrow).
 
 ### Improved
 
-- Math-heavy documents render faster: formula restoration now uses a single regex pass instead of scanning the whole document once per placeholder.
-- Non-Markdown files in source mode now fill the whole editor with no empty preview pane; plain text gets no syntax highlighting.
-- Completion menu ranked by frequency and category instead of raw alphabet, so common commands appear first.
+- Tab dragging rebuilt: the dragged tab follows the cursor smoothly without jitter, a dashed placeholder marks the drop slot, and it settles smoothly on release. Dragging a tab out of the tab bar and dropping opens it in a new window (Chrome-style; copies by default, Ctrl+drag moves).
+- No more white flash on first frame in dark mode.
+- The loading top bar stays usable while exporting.
 
 ### Fixed
 
-- "Open in new window" / "Move to new window" no longer opens a failed-to-load window, and such a window can now be closed.
-- New-file overwrite protection now works in the real app (path check did not understand Rust's directory-listing result).
-- The bottom red error bar caused by harmless ResizeObserver loops can be dismissed again.
-- Live-preview errors, external link jumps, and blank space after splitting the view.
-- Pressing Enter after completing a command without placeholders no longer leaves the menu open.
+- Cross-document links like "file.md#anchor" no longer glue the anchor into the file name: non-ASCII file names open correctly and jump to the matching heading.
+- Chinese IME: the first space after composing no longer fails to commit.
+- IME candidate window is re-anchored after the window is moved or resized.
+- Switching views repeatedly no longer loses position: the collapsed preview pane restores by reading anchor.
+- Reload keeps your reading position, and WYSIWYG overlay failures are fixed.
+- A "|" inside inline math is no longer mistaken for a table column separator.
+- KaTeX completion: Tab no longer breaks globally when there is no placeholder to jump to.
+- PDF export no longer changes code-block fonts (fonts are re-injected on export).
 
 > Questions? Join QQ group: 1035294939

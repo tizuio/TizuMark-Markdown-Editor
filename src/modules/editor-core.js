@@ -488,6 +488,11 @@
           }
           if (this.activeTab) this.activeTab.cursorPos = cursor;
           this.cursorPosition.textContent = this.t('cursorPos', { line: cursor.line + 1, col: cursor.ch + 1 });
+          // issue #119：选中字数随光标/选区变化刷新（选中变化也触发 cursorActivity）；
+          // 无选中时 updateSelectionCount 内部隐藏 span。纯长度计算，无需防抖。
+          if (typeof this.updateSelectionCount === 'function') {
+            this.updateSelectionCount(WordCount.countSelectionStats(this.cm.getSelections()));
+          }
           this.updateBreadcrumb();
           // 光标移动时大纲同步高亮当前标题（与面包屑一致）
           this.updateOutlineActive(cursor.line);

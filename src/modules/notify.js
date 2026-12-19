@@ -328,6 +328,52 @@
           }
         }, 3000);
       },
+      // 选中字数统计（issue #119）：编辑器路径由 cursorActivity 驱动（editor-core），
+      // 预览路径由 document selectionchange 驱动（_initSelectionCountListener）。
+      // stats = WordCount.countSelectionStats 结果；null/空 → 隐藏 span。
+      updateSelectionCount(stats) {
+        const el = this.selectionCountEl;
+        if (!el) return;
+        const ok = stats && stats.count > 0;
+        if (!ok) {
+          if (!el.hidden) el.hidden = true;
+          return;
+        }
+        const key = stats.ranges > 1 ? 'selectedCharsMulti' : 'selectedChars';
+        el.textContent = this.t(key, { ranges: stats.ranges, chars: stats.count });
+        if (el.hidden) el.hidden = false;
+      },
+      resetSelectionCount() {
+        this.updateSelectionCount(null);
+      },
+      // 预览区选中统计（2026-12-18 用户要求预览也支持）：监听 document selectionchange。
+      // 排除两类来源：① CodeMirror 内部的 DOM 选择（编辑器口径由 cursorActivity 负责，
+      // 避免双计）；② 预览区之外的 UI 选择（侧栏/标签栏等）。拖选过程中事件高频触发，
+      // toString() 只对当前选区求长度，加 50ms 尾随节流即可。
+      _initSelectionCountListener() {
+        if (this._selCountListenerOn) return;
+        this._selCountListenerOn = true;
+        document.addEventListener('selectionchange', () => {
+          clearTimeout(this._selCountThrottle);
+          this._selCountThrottle = setTimeout(() => {
+            const sel = window.getSelection();
+            if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+              this.resetSelectionCount();
+              return;
+            }
+            const inCm = this.cm && this.cm.getWrapperElement
+              && this.cm.getWrapperElement().contains(sel.anchorNode);
+            if (inCm) return; // 编辑器选中走 cursorActivity 口径
+            const inPreview = this.preview && sel.anchorNode
+              && this.preview.contains(sel.anchorNode);
+            if (!inPreview) {
+              this.resetSelectionCount();
+              return;
+            }
+            this.updateSelectionCount(WordCount.countSelectionStats([sel.toString()]));
+          }, 50);
+        });
+      },
       updateWordCount() {
         const { chars, lines } = WordCount.countStats(this.cm.getValue());
         // 原始字数 = 原文文件字符数（含 markdown 标记/空白），预览字数 = 渲染后可见文本字符数。

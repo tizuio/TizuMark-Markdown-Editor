@@ -233,7 +233,10 @@ test('drag: 拖出窗口边界松手 → 复制(原窗口保留,落点建窗)', 
   } finally { cleanup(w); }
 });
 
-test('drag: 窗口内松手不撕离,既有重排不受影响', async () => {
+test('drag: 缓冲区内松手不撕离,顺序不变', async () => {
+  // 2026-12-16 Chrome 语义定稿:拖离标签栏 24px 以上松手 = 撕离出窗(编辑器区松手
+  // 本来就该出窗,旧断言「窗口内松手不撕离」已过时)。jsdom 里 wrapper rect 全零,
+  // 缓冲区 = 以 (0,0) 为中心的 ±24px 带;取带内点 (20,20) 验证「贴栏松手不出窗」。
   const { w, ed } = await makeEditor();
   try {
     let created = 0;
@@ -247,12 +250,11 @@ test('drag: 窗口内松手不撕离,既有重排不受影响', async () => {
     const fire = (type, x, y, target) => {
       target.dispatchEvent(new w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }));
     };
-    // 窗口内拖动并松手:elementFromPoint mock 不了逐点位,此处不命中 tab → 不重排、不撕离
     fire('mousedown', 50, 12, tabEl0);
-    fire('mousemove', 200, 200, w.document);
-    fire('mouseup', 200, 200, w.document);
+    fire('mousemove', 20, 20, w.document);   // 越过 5px 阈值激活,落在 24px 缓冲带内
+    fire('mouseup', 20, 20, w.document);
     await delay(30);
-    assert.equal(created, 0, '窗内松手不得建窗撕离');
+    assert.equal(created, 0, '缓冲带内松手不得建窗撕离');
     assert.deepEqual(ed.tabs.map(t => t.name), names0, '顺序不变');
   } finally { cleanup(w); }
 });
