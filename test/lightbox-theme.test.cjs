@@ -25,7 +25,7 @@ test('暗色主题覆盖 image-lightbox 为深色（保持现状）', () => {
 test('lightbox-hint 亮色深字浅底、暗色白字深底', () => {
   const light = css.match(/\.lightbox-hint \{[^}]*\}/);
   assert.ok(light, '应存在 .lightbox-hint 规则');
-  assert.match(light[0], /background: rgba\(255, 255, 255, 0\.85\)/, '亮色 hint 应为浅色底');
+  assert.match(light[0], /background: var\(--bg-toolbar\)/, '亮色 hint 应为浅色底');
   assert.ok(
     /\[data-theme="dark"\] \.lightbox-hint \{[^}]*rgba\(0, 0, 0, 0\.55\)/.test(css),
     '暗色 hint 应为深色底',

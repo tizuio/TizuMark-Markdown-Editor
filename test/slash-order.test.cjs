@@ -13,11 +13,11 @@ function typeSlash(ed, line, ch) {
   ed._maybeTriggerSlash(ed.cm, pos);
 }
 
-test('slash-order: _buildSlashBaseCatalogIds 含全部 42 项', async () => withEditor({ captureInitErr: true }, async (w, ed) => {
+test('slash-order: _buildSlashBaseCatalogIds 含全部 43 项', async () => withEditor({ captureInitErr: true }, async (w, ed) => {
   const ids = ed._buildSlashBaseCatalogIds();
   // 2026-10-22：28 项 + 内容类型补齐 14 项（定义列表/折叠区块/脚注/进度条/居中块/
-  // 下划线/插入/删除/图注/按键/缩写/注音/上标/下标）= 42 项
-  assert.strictEqual(ids.length, 42, '基础目录应为 42 项，实际: ' + ids.length);
+  // 下划线/插入/删除/图注/按键/缩写/注音/上标/下标）= 43 项（含 Flowchart）
+  assert.strictEqual(ids.length, 43, '基础目录应为 43 项，实际: ' + ids.length);
   assert.ok(ids.includes('insert-h1') && ids.includes('insert-h6'), '应含首尾标题');
   // 新增 14 项必须在排序对话框目录内（否则对话框看不到它们的开关）
   for (const id of ['insert-dl', 'insert-details', 'insert-footnote', 'insert-progress', 'insert-center',
@@ -77,8 +77,8 @@ test('slash-order: _buildSlashCommands 反映自定义顺序与隐藏', async ()
   const actions = cmds.map((c) => c.action);
   assert.strictEqual(actions[0], 'insert-image', '首项应为 insert-image');
   assert.ok(!actions.includes('insert-table'), '隐藏的 insert-table 不应出现');
-  // 未列出的其余项按默认序补在后面，总数 = 42(2026-10-22 含 14 新增项) - 1(隐藏) = 41
-  assert.strictEqual(cmds.length, 41, '总数应为 41，实际: ' + cmds.length);
+  // 未列出的其余项按默认序补在后面，总数 = 43 - 1(隐藏) = 42
+  assert.strictEqual(cmds.length, 42, '总数应为 42，实际: ' + cmds.length);
 }));
 
 test('slash-order: _moveSlashOrderItem 在草稿内移动', async () => withEditor({ captureInitErr: true }, async (w, ed) => {
@@ -89,20 +89,20 @@ test('slash-order: _moveSlashOrderItem 在草稿内移动', async () => withEdit
   assert.strictEqual(ed._slashOrderDraft.join(','), 'd,b,c,a', '从 3 移到 0 应得 d,b,c,a，实际: ' + ed._slashOrderDraft);
 }));
 
-test('slash-order: showSlashOrderDialog 初始化草稿为全 42 项、对话框可见', async () => withEditor({ captureInitErr: true }, async (w, ed) => {
+test('slash-order: showSlashOrderDialog 初始化草稿为全 43 项、对话框可见', async () => withEditor({ captureInitErr: true }, async (w, ed) => {
   ed.settings.slashOrder = undefined;
   ed.settings.slashHidden = undefined;
   ed.showSlashOrderDialog();
   assert.strictEqual(ed._slashOrderOpen, true, '对话框应标记为打开');
-  // 2026-10-22：28 项 + 内容类型补齐 14 项 = 42 项（新项须出现在排序对话框）
-  assert.strictEqual(ed._slashOrderDraft.length, 42, '草稿应为 42 项');
+  // 2026-10-22：28 项 + 内容类型补齐 14 项 = 43 项（含 Flowchart）（新项须出现在排序对话框）
+  assert.strictEqual(ed._slashOrderDraft.length, 43, '草稿应为 43 项');
   // 默认隐藏：字体类 4 项 + 新增内容类型 14 项（默认不启用），其余开关默认开启
   assert.strictEqual(ed._slashHiddenDraft.size, 18, '默认应隐藏 18 项（字体 4 + 新增 14），实际: ' + ed._slashHiddenDraft.size);
   assert.ok(ed._slashHiddenDraft.has('insert-bold'), '加粗应默认隐藏');
   assert.ok(ed._slashHiddenDraft.has('insert-dl'), '新增项（如定义列表）应默认隐藏');
   assert.ok(!ed._slashHiddenDraft.has('insert-h1'), '非字体/非新增项（如标题1）默认应显示');
   const list = w.document.getElementById('slash-order-list');
-  assert.strictEqual(list.children.length, 42, '对话框应渲染 42 行，实际: ' + list.children.length);
+  assert.strictEqual(list.children.length, 43, '对话框应渲染 43 行，实际: ' + list.children.length);
   assert.strictEqual(w.document.getElementById('slash-order-dialog').classList.contains('hidden'), false, '对话框应可见');
 }));
 
@@ -143,7 +143,7 @@ test('slash-order: applySlashOrder 写盘、清缓存、面板仅显示非隐藏
   ed.cm.setValue('');
   typeSlash(ed, 0, 0);
   const items = w.document.querySelectorAll('#slash-panel .slash-item');
-  assert.strictEqual(items.length, 23, '面板应显示 23 项，实际: ' + items.length);
+  assert.strictEqual(items.length, 24, '面板应显示 24 项，实际: ' + items.length);
   const labels = Array.from(items).map((i) => i.querySelector('.slash-label').textContent);
   assert.ok(!labels.includes('图片'), '面板不应含被隐藏的「图片」');
 }));

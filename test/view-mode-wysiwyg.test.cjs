@@ -91,7 +91,7 @@ test('toggleViewMode 为三模式循环（阅读→源码→实时预览→阅�
   );
   const m = bundle.match(/toggleViewMode\(\)\s*\{([\s\S]*?)\n\s{6}\},/);
   assert.ok(m, '未找到 toggleViewMode 实现');
-  assert.match(m[1], /const order = \['preview',\s*'edit',\s*'wysiwyg'\]/, '循环顺序不是 阅读→源码→实时预览');
+  assert.match(m[1], /\['preview',\s*'edit',\s*'wysiwyg'\]/, '循环顺序不是 阅读→源码→实时预览');
   assert.match(m[1], /order\[\(cur \+ 1\) % order\.length\]/, '未按顺序取下一模式（无法循环）');
 });
 
@@ -296,7 +296,7 @@ test('遮罩生命周期正确：离开模式清理，不泄漏 mark', () => {
   assert.match(blk, /mark\.clear\(\)/, '未 clear mark（会泄漏）');
   assert.match(blk, /clearTimeout\(this\._wysiwygMaskTimer\)/, '未清理防抖定时器');
   const themeSrc = fs.readFileSync(path.join(ROOT, 'src', 'modules', 'theme.js'), 'utf8');
-  const avIdx = themeSrc.indexOf('applyViewMode()');
+  const avIdx = themeSrc.indexOf('applyViewMode() {');
   assert.ok(avIdx > 0, '未找到 applyViewMode');
   assert.match(themeSrc.slice(avIdx, avIdx + 4000), /this\.clearWysiwygMasks\(\)/, 'applyViewMode 未清理遮罩');
 });

@@ -37,6 +37,7 @@
           // desc：apanel 第二行小字说明（输入 \ 可唤起 KaTeX 命令补全，让用户知道这个隐藏功能）
           { action: 'insert-math-block', label: '数学公式', hint: '$$', desc: '输入 \\ 可唤起 KaTeX 命令补全', keywords: ['math', 'formula', 'gongshi', 'tex', 'latex', 'katex', '补全', 'bq'] },
           { action: 'insert-mermaid', label: 'Mermaid 图表', hint: '```mermaid', keywords: ['mermaid', 'flow', 'liucheng', 'tu', 'chart'] },
+          { action: 'insert-flowchart', label: this.t('flowchartChart'), hint: '```flowchart', keywords: ['flowchart', 'flow', 'liuchengtu', '流程图'] },
           { action: 'insert-callout-note', label: 'Note 提示', hint: '> [!NOTE]', keywords: ['note', 'callout', 'tishi', 'prompt'] },
           { action: 'insert-callout-tip', label: 'Tip 建议', hint: '> [!TIP]', keywords: ['tip', 'callout', 'jianyi', 'suggestion'] },
           { action: 'insert-callout-warning', label: 'Warning 警告', hint: '> [!WARNING]', keywords: ['warning', 'callout', 'jinggao', 'alert'] },
@@ -307,7 +308,7 @@
           'insert-ul', 'insert-ol', 'insert-task',
           'insert-quote', 'insert-code-block', 'insert-table',
           'insert-link', 'insert-image', 'insert-bold', 'insert-italic', 'insert-inline-code',
-          'insert-hr', 'insert-toc', 'insert-math-block', 'insert-mermaid',
+          'insert-hr', 'insert-toc', 'insert-math-block', 'insert-mermaid', 'insert-flowchart',
           'insert-callout-note', 'insert-callout-tip', 'insert-callout-warning', 'insert-callout-important', 'insert-callout-caution',
           'insert-strikethrough', 'insert-highlight',
           'insert-h4', 'insert-h5', 'insert-h6',

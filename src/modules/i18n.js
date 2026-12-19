@@ -237,6 +237,14 @@
         setTitle('folder-up', t('folderUp'));
         setTitle('files-header-open', t('openWorkspaceFolderTitle'));
         setTitle('folder-path', t('openContainingFolder'));
+        const openedTab = document.getElementById('opened-documents-tab');
+        if (openedTab) { openedTab.textContent = t('openedDocsTab'); openedTab.title = t('openedDocsTab'); }
+        const openedSearch = document.getElementById('opened-documents-search');
+        if (openedSearch) { openedSearch.placeholder = t('openedDocsSearch'); openedSearch.setAttribute('aria-label', t('openedDocsSearch')); }
+        for (const [id, key] of [['btn-document-undo','documentUndo'], ['btn-document-redo','documentRedo'], ['btn-document-prev','documentPrev'], ['btn-document-next','documentNext']]) {
+          const el = document.getElementById(id);
+          if (el) { el.title = t(key); el.setAttribute('aria-label', t(key)); }
+        }
         // 文件目录排序下拉文案随语言刷新由 _folderSortSelect.applyI18n 统一处理（见下方 SETTINGS DROPDOWN OPTIONS）
         this.updateFolderSortOrderButton();
         this.updateFolderMenuLabel();
@@ -422,6 +430,7 @@
           'insert-quote': 'quoteBlock',
           'insert-math-block': 'mathBlock',
           'insert-mermaid': 'mermaidChart',
+          'insert-flowchart': 'flowchartChart',
           'insert-hr': 'hr',
           'insert-toc': 'toc',
           'insert-h1': 'heading1',

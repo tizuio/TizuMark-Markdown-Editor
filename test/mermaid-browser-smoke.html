@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>Mermaid 12 smoke test</title>
+<div id="preview"></div><pre id="result">Running</pre>
+<script src="../src/lib/mermaid/mermaid.min.js"></script>
+<script src="../src/lib/mermaid/mermaid-layout-elk.min.js"></script>
+<script src="../src/lib/unified-bundle.js"></script>
+<script src="../src/modules/preview-post.js"></script>
+<script>
+(async () => {
+ const preview = document.querySelector('#preview');
+ const result = document.querySelector('#result');
+ const lines = [];
+ const assert = (x, msg) => { if (!x) throw new Error(msg); };
+ const render = async (name, html, dark = false) => {
+   preview.innerHTML = html;
+   await PreviewPost.processMermaid(preview, {isDark: dark, mermaidCache: new Map()});
+   const containers = Array.from(preview.querySelectorAll('.mermaid-container'));
+   assert(containers.length && containers.every(c => c.querySelector('svg') &&
+       !c.querySelector('.error-icon, .error-text')), name + ': missing valid SVG');
+   lines.push('PASS ' + name + ' (' + containers.length + ' diagram(s))');
+ };
+ const raw = (text) => {
+   const pre = document.createElement('pre');
+   const code = document.createElement('code');
+   code.className = 'language-mermaid';
+   code.textContent = text; pre.append(code);
+   return pre.outerHTML;
+ };
+ try {
+   for (const file of ['01_250us_flowchart.mmd', '02_v12_edge_steps.mmd']) {
+     const text = await (await fetch('../examples/mermaid/' + file)).text();
+     await render(file, raw(text));
+     assert(preview.querySelector('.mermaid-container').dataset.code === text, 'source changed');
+     if (file.startsWith('02')) assert(preview.querySelectorAll('.edge-step-dot').length === 3, 'v12 step animation SVG elements not rendered');
+     await render(file + ' dark', raw(text), true);
+   }
+   const md = await (await fetch('../examples/mermaid/03_markdown_fences.md')).text();
+   await render('Markdown aliases and sequence', UnifiedRenderer.renderMarkdown(md));
+   assert(preview.querySelectorAll('.mermaid-container svg').length === 5, 'expected five SVGs');
+   result.textContent = lines.join('\n'); result.dataset.status = 'pass';
+ } catch (e) {
+   result.textContent = lines.join('\n') + '\nFAIL ' + e.stack; result.dataset.status = 'fail';
+ }
+})();
+</script>

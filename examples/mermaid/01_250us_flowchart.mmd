@@ -1,0 +1,27 @@
+---
+config:
+  layout: elk
+  flowchart:
+    nodeSpacing: 32
+    rankSpacing: 42
+---
+flowchart LR
+    subgraph Period["250 µs 周期（示例时间预算）"]
+        direction LR
+        A@{ shape: stadium, label: "0 µs | SYNC0" }
+        B["输入采集"]
+        C["实时算法"]
+        D["发送窗口"]
+        E["250 µs | 下周期"]
+        A --> B --> C --> D --> E
+        J["抖动与裕量：示意"]
+        D -.-> J
+    end
+    classDef sync fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef calc fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef tx fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    classDef jitter fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    class A,E sync
+    class B,C calc
+    class D tx
+    class J jitter

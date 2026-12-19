@@ -1,0 +1,13 @@
+---
+config:
+  flowchart:
+    stepNumbers: true
+    stepDuration: 0.8
+---
+flowchart LR
+    Master SEND@--> Slave0
+    Slave0 FORWARD@--> Slave1
+    Slave1 RETURN@--> Master
+    SEND@{ step: 1 }
+    FORWARD@{ step: 2 }
+    RETURN@{ step: 3 }

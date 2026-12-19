@@ -67,9 +67,9 @@ test('slash: 空 query 显示全部命令', async () => withEditor({ captureInit
 test('slash: 列表已优选——高频置顶、14 个内容类型补齐项默认不启用（2026-10-22）', async () => withEditor({ captureInitErr: true }, async (w, ed) => {
   const cmds = ed._buildSlashCommands();
   const base = ed._slashBaseCatalog || [];
-  // 目录 = 28 项 + 内容类型补齐 14 项 = 42 项；默认隐藏 18 项（字体 4 + 新增 14）→ 面板显示 24 项
-  assert.strictEqual(base.length, 42, '基础目录应为 42 项，实际: ' + base.length);
-  assert.strictEqual(cmds.length, 24, '默认显示应为 24 项，实际: ' + cmds.length);
+  // 目录 = 42 项 + Flowchart = 43 项；默认隐藏 18 项 → 面板显示 25 项
+  assert.strictEqual(base.length, 43, '基础目录应为 43 项，实际: ' + base.length);
+  assert.strictEqual(cmds.length, 25, '默认显示应为 25 项，实际: ' + cmds.length);
   // 上标/下标已恢复进面板，但默认隐藏（用户在快捷插入排序里按需开启）
   assert.ok(base.some((c) => c.action === 'insert-superscript'), '上标应已恢复进目录');
   assert.ok(!cmds.some((c) => c.action === 'insert-superscript'), '上标应默认隐藏');
