@@ -29,6 +29,12 @@
         }
         if (empty && this.preview) this.preview.innerHTML = '';
         if (empty && this.cm && this.cm.clearHistory) this.cm.clearHistory();
+        if (empty) {
+          // 大纲/面包屑必须显式刷新：此时 cm.setValue('') 触发的 change 事件会被
+          // 处理器首行 `if (!this.activeTab) return` 早退，走不到 debounceUpdatePreview
+          // → 300ms 后的 updateOutline 不会执行，大纲残留上一个文档的标题树（2026-12-21）。
+          this.updateOutline?.();
+        }
         for (const id of DOC_REQUIRED_BUTTON_IDS) {
           const el = document.getElementById(id);
           if (!el) continue;

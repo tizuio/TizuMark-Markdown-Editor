@@ -297,3 +297,32 @@ test('静态契约：欢迎页紧凑按钮 / 强 hover / 柔光走 background-im
   assert.ok(css.includes('background-image: radial-gradient'), '柔光只能走 background-image');
   assert.ok(tabsSrc.includes('ew-kbd'), '快捷键需渲染成 kbd 胶囊');
 });
+
+// 2026-12-21 回归：关闭所有标签后大纲/面包屑必须清空。
+// 根因：_applyEmptyState 清空 cm 后，setValue('') 触发的 change 事件被处理器首行
+// `if (!this.activeTab) return` 早退，走不到 debounceUpdatePreview → updateOutline，
+// 大纲残留上一个文档的标题树。修复：_applyEmptyState 空态分支显式调用 updateOutline。
+test('空态: 关闭所有标签后大纲与面包屑同步清空', async () => {
+  await withEditor({}, async (w, ed) => {
+    // 先造一个有标题的文档并渲染大纲
+    ed.cm.setValue('# 标题甲\n\n正文\n\n## 子标题乙\n\n## 子标题丙\n');
+    ed.updateOutline();
+    const outlineContent = w.document.getElementById('outline-content');
+    assert.ok(outlineContent, '大纲容器应存在');
+    assert.ok(outlineContent.querySelectorAll('.outline-item').length >= 3,
+      '关标签前大纲应渲染出标题项');
+    // 面包屑也应带文档标题
+    const bcContent = w.document.getElementById('editor-breadcrumb-content');
+    assert.ok(bcContent && bcContent.textContent.includes('标题甲'), '关标签前面包屑应显示当前标题');
+
+    await enterEmpty(ed, 'closeAllTabs');
+
+    assert.strictEqual(ed.tabs.length, 0, '应进入 0 标签空态');
+    assert.strictEqual(outlineContent.querySelectorAll('.outline-item').length, 0,
+      '关掉所有标签后大纲不得残留标题项（应回到空态占位）');
+    assert.ok(outlineContent.querySelector('.outline-empty'), '应渲染大纲空态占位提示');
+    if (bcContent) {
+      assert.ok(!bcContent.textContent.includes('标题甲'), '面包屑不得残留旧文档标题');
+    }
+  });
+});

@@ -324,10 +324,11 @@ test('模式名由 i18n 统一提供：阅读/源码/实时预览（三钮全覆
   // 不得再对三钮用旧的 preview/edit 键
   assert.doesNotMatch(i18njs, /updateMenuText\('btn-view-(preview|edit)', t\('(preview|edit)'\)\)/,
     '三钮仍在用旧的 t(preview)/t(edit)');
-  // 原生 title 也换成简介（自定义 tooltip 为主，title 为无障碍/回退）
-  for (const key of ['viewModeReadTip', 'viewModeSourceTip', 'viewModeWysiwygTip']) {
-    assert.match(i18njs, new RegExp(`setTitle\\('btn-view-\\w+', t\\('${key}'\\)\\)`), `title 未用 ${key}`);
-  }
+  // 2026-12-20：原生 title 已彻底移除——原生 title 会与自定义气泡（#view-mode-tip）
+  // 双重弹出（一黑一白遮挡菜单项，用户截图反馈）；悬停简介由自定义气泡负责，
+  // 无障碍由菜单项自带的 aria-label 承担。i18n 不得再给三钮设任何原生 title。
+  assert.doesNotMatch(i18njs, /setTitle\('btn-view-\w+'/,
+    '不得给模式菜单项设原生 title（与自定义气泡双重弹出，2026-12-20 已移除）');
 });
 
 test('空行占位提示：wrap 类 + CSS 变量文案（data-hint 方案已被证伪）', () => {
