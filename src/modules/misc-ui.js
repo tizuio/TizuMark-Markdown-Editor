@@ -862,6 +862,9 @@
       toolbarDropdowns.forEach(({ btn, menu }) => {
         const btnEl = document.getElementById(btn);
         const menuEl = document.getElementById(menu);
+        // 元素缺失（如 jsdom 测试环境）时跳过该项：单点缺失不得抛错中断
+        // initEventListeners 后续步骤（否则 initTabDragEvents 等监听永远挂不上）
+        if (!btnEl || !menuEl) return;
         const dropdown = btnEl.closest('.dropdown');
 
         const closeMenu = () => {
@@ -907,7 +910,10 @@
       });
 
       document.addEventListener('click', () => {
-        toolbarDropdowns.forEach(d => document.getElementById(d.menu).classList.add('hidden'));
+        toolbarDropdowns.forEach(d => {
+          const m = document.getElementById(d.menu);
+          if (m) m.classList.add('hidden');
+        });
         this.hideAllContextMenus();
       });
     },
