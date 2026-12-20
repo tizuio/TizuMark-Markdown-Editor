@@ -105,16 +105,16 @@
               this._wysiwygScrollToAnchor(id);
               return;
             }
-            const target = this.preview.querySelector(`#${CSS.escape(id)}`);
+            let target = null;
+            try { target = this.preview.querySelector(`#${CSS.escape(id)}`); } catch (_) {}
             if (target) {
-              const previewHeight = this.preview.clientHeight;
-              const targetRect = target.getBoundingClientRect();
-              const previewRect = this.preview.getBoundingClientRect();
-              const top = targetRect.top - previewRect.top + this.preview.scrollTop
-                        - (previewHeight / 2) + (targetRect.height / 2);
-              this.preview.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
-              target.classList.add('footnote-flash');
-              setTimeout(() => target.classList.remove('footnote-flash'), 1300);
+              this._scrollPreviewAnchorToCenter(target);
+              return;
+            }
+            // 大文档滑动窗口未挂载目标标题时，按源码行重定位预览窗口（与侧栏大纲回退一致）
+            if (this.previewWindow) {
+              const line = this._findHeadingLine(id);
+              if (line != null) await this._revealPreviewAnchorInWindow(id, line);
             }
             return;
           }
@@ -249,6 +249,71 @@
           // 不再 window.open——那会在 Tauri 下开应用内 WebView 窗口。
           this.openExternal(href);
       },
+      // 按标题 id 查 0-based 源码行：大文档虚拟预览未挂载目标节点时用于重定位窗口。
+      _findHeadingLine(id) {
+        if (!id || !this.cm) return null;
+        try {
+          const content = this.cm.getValue();
+          const headings = (typeof Outline !== 'undefined' && Outline.extractHeadings)
+            ? Outline.extractHeadings(content, { headingToId: (t) => this.headingToId(t) })
+            : [];
+          const hit = headings.find((h) => h.id === id);
+          return hit ? hit.line : null;
+        } catch (_) { return null; }
+      },
+      _scrollPreviewAnchorToCenter(target) {
+        if (!target || !this.preview) return;
+        const previewHeight = this.preview.clientHeight;
+        const targetRect = target.getBoundingClientRect();
+        const previewRect = this.preview.getBoundingClientRect();
+        const top = targetRect.top - previewRect.top + this.preview.scrollTop
+                  - (previewHeight / 2) + (targetRect.height / 2);
+        this.preview.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+        target.classList.add('footnote-flash');
+        setTimeout(() => target.classList.remove('footnote-flash'), 1300);
+      },
+      // 锚点/目录跳转前取消在途滚动同步，避免程序化滚动把预览反向拉回旧位置。
+      _preparePreviewAnchorJump() {
+        this._scrollThrottleTimer = null;
+        this._scrollThrottlePending = null;
+        clearTimeout(this._scrollDebounceTimer);
+        this._scrollDebounceTimer = null;
+        clearTimeout(this._viewModeRestoreTimer);
+        this._viewModeRestoreTimer = null;
+        clearTimeout(this._virtualRenderTimer);
+        this._virtualRenderTimer = null;
+        clearTimeout(this.debounceTimer);
+        this.debounceTimer = null;
+        if (this._canScroll) {
+          this._canScroll.editor = false;
+          this._canScroll.preview = false;
+        }
+      },
+      _finishPreviewAnchorJump() {
+        setTimeout(() => {
+          if (this._canScroll) {
+            this._canScroll.editor = true;
+            this._canScroll.preview = true;
+          }
+        }, 120);
+      },
+      // 目标标题不在当前窗口切片内：以标题源码行为焦点重渲染预览窗口，再闪显新挂载的标题。
+      async _revealPreviewAnchorInWindow(id, line) {
+        this._preparePreviewAnchorJump();
+        this._previewScrollDriven = false;
+        if (Number.isFinite(line)) this._previewFocusLine = line;
+        try {
+          await this.updatePreview();
+          let target = null;
+          try { target = this.preview.querySelector('#' + CSS.escape(id)); } catch (_) {}
+          if (target) {
+            target.classList.add('footnote-flash');
+            setTimeout(() => target.classList.remove('footnote-flash'), 1300);
+          }
+        } finally {
+          this._finishPreviewAnchorJump();
+        }
+      },
       // 跨文档链接打开后，按 #锚点 定位到目标标题。
       // 所见即所得走遮罩行号；阅读/源码按标题 id 对上源码行，并滚动预览。
       async _revealDocFragment(fragment) {
@@ -260,15 +325,7 @@
           this._wysiwygScrollToAnchor(id);
           return;
         }
-        let line = null;
-        try {
-          const content = this.cm ? this.cm.getValue() : '';
-          const headings = (typeof Outline !== 'undefined' && Outline.extractHeadings)
-            ? Outline.extractHeadings(content, { headingToId: (t) => this.headingToId(t) })
-            : [];
-          const hit = headings.find((h) => h.id === id);
-          if (hit) line = hit.line;
-        } catch (_) { /* 标题抽取失败则只尝试预览 DOM */ }
+        const line = this._findHeadingLine ? this._findHeadingLine(id) : null;
         if (line != null && this.cm) {
           this.cm.setCursor({ line, ch: 0 });
           try {
@@ -278,16 +335,14 @@
         }
         if (!this.preview || !id) return;
         let target = null;
-        try { target = this.preview.querySelector('#' + CSS.escape(id)); } catch (_) { return; }
-        if (!target) return;
-        const previewHeight = this.preview.clientHeight;
-        const targetRect = target.getBoundingClientRect();
-        const previewRect = this.preview.getBoundingClientRect();
-        const top = targetRect.top - previewRect.top + this.preview.scrollTop
-                  - (previewHeight / 2) + (targetRect.height / 2);
-        this.preview.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
-        target.classList.add('footnote-flash');
-        setTimeout(() => target.classList.remove('footnote-flash'), 1300);
+        try { target = this.preview.querySelector('#' + CSS.escape(id)); } catch (_) {}
+        if (target) {
+          this._scrollPreviewAnchorToCenter(target);
+          return;
+        }
+        if (line != null && this.previewWindow) {
+          await this._revealPreviewAnchorInWindow(id, line);
+        }
       },
       showImageLightbox(src) {
         this.showLightbox(src, 'image');
