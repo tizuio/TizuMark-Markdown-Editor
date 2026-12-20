@@ -39,6 +39,190 @@
           }
         }
       },
+      // Keep all document navigation controls backed by the same tabs array.
+      initDocumentChrome() {
+        const $ = id => document.getElementById(id);
+        const panelTab = $('opened-documents-tab');
+        const search = $('opened-documents-search');
+        if (panelTab) panelTab.addEventListener('click', () => this.showOpenedDocuments(true));
+        const filesTab = $('files-tab');
+        if (filesTab) filesTab.addEventListener('click', () => this.showOpenedDocuments(false));
+        if (search) {
+          search.addEventListener('input', () => this.renderOpenedDocuments(true));
+          search.addEventListener('keydown', e => {
+            const rows = Array.from($('opened-documents-list').querySelectorAll('.opened-document-row'));
+            if (e.key === 'Enter' && rows.length) {
+              e.preventDefault(); rows[0].click();
+            } else if (e.key === 'ArrowDown' && rows.length) {
+              e.preventDefault(); rows[0].focus();
+            } else if (e.key === 'Escape' && search.value) {
+              e.preventDefault(); search.value = ''; this.renderOpenedDocuments(true);
+            }
+          });
+        }
+        const bind = (id, action) => {
+          const button = $(id);
+          if (!button) return;
+          // Preserve editor focus/selection (including inline table editing).
+          button.addEventListener('mousedown', e => e.preventDefault());
+          button.addEventListener('click', action);
+        };
+        bind('btn-document-undo', () => this.runDocumentHistory('undo'));
+        bind('btn-document-redo', () => this.runDocumentHistory('redo'));
+        bind('btn-document-prev', () => this.switchTab(this.activeTabIndex - 1));
+        bind('btn-document-next', () => this.switchTab(this.activeTabIndex + 1));
+        if (this.cm && this.cm.on) {
+          this.cm.on('changes', () => this.refreshDocumentActions());
+        }
+        const title = $('active-document-title');
+        if (title && typeof ResizeObserver !== 'undefined') {
+          const observer = new ResizeObserver(() => this.refreshDocumentTitle());
+          observer.observe(title.parentElement);
+        }
+        this.refreshDocumentChrome(true);
+      },
+      runDocumentHistory(action) {
+        if (!this.activeTab || this.activeTab.kind === 'image' || this.viewMode === 'preview' || !this.cm) return;
+        if (this.cm.getOption && this.cm.getOption('readOnly')) return;
+        // Commit any inline WYSIWYG table cell before undoing source changes.
+        if (this.viewMode === 'wysiwyg' && this._wysiwygEndCellEdit) this._wysiwygEndCellEdit(true);
+        this.cm.execCommand(action);
+        this.cm.focus();
+        this.refreshDocumentActions();
+      },
+      refreshDocumentActions() {
+        const set = (id, disabled) => {
+          const el = document.getElementById(id);
+          if (el) el.disabled = !!disabled;
+        };
+        const idx = this.activeTabIndex;
+        const editable = !!this.activeTab && this.activeTab.kind !== 'image' &&
+          this.viewMode !== 'preview' && this.cm && !(this.cm.getOption && this.cm.getOption('readOnly'));
+        const hist = editable && this.cm.historySize ? this.cm.historySize() : {undo:0, redo:0};
+        set('btn-document-undo', !hist.undo);
+        set('btn-document-redo', !hist.redo);
+        set('btn-document-prev', idx <= 0);
+        set('btn-document-next', idx < 0 || idx >= this.tabs.length - 1);
+      },
+      refreshDocumentTitle() {
+        const title = document.getElementById('active-document-title');
+        if (!title) return;
+        const tab = this.activeTab;
+        const name = tab ? tab.name : 'TizuMark';
+        const path = tab && tab.filePath || name;
+        // 文件名主色 + 全路径弱化，两段结构；完整路径写进 title 供悬停查看。
+        // 用 DOM 节点而非 textContent 拼接，样式才能分别控制主/次色。
+        title.replaceChildren();
+        const nameEl = document.createElement('span');
+        nameEl.className = 'doc-name';
+        nameEl.textContent = name;
+        title.appendChild(nameEl);
+        if (path && path !== name) {
+          const pathEl = document.createElement('span');
+          pathEl.className = 'doc-path';
+          pathEl.textContent = path;
+          title.appendChild(pathEl);
+        }
+        title.title = path;
+      },
+      revealActiveTab() {
+        const container = document.getElementById('tab-bar-scroll');
+        const active = document.querySelector('#tab-bar .tab.active');
+        if (!container || !active) return;
+        const viewport = container.getBoundingClientRect();
+        const rect = active.getBoundingClientRect();
+        if (rect.left < viewport.left) container.scrollLeft += rect.left - viewport.left;
+        else if (rect.right > viewport.right) container.scrollLeft += rect.right - viewport.right;
+        if (this.updateTabScrollArrows) this.updateTabScrollArrows();
+      },
+      showOpenedDocuments(show) {
+        const panel = document.getElementById('folder-content');
+        const btn = document.getElementById('opened-documents-tab');
+        const filesTab = document.getElementById('files-tab');
+        const list = document.getElementById('opened-documents-panel');
+        if (!panel || !btn || !list) return;
+        panel.classList.toggle('show-opened-documents', show);
+        list.classList.toggle('hidden', !show);
+        btn.setAttribute('aria-selected', String(show));
+        btn.classList.toggle('active', show);
+        if (filesTab) {
+          filesTab.setAttribute('aria-selected', String(!show));
+          filesTab.classList.toggle('active', !show);
+        }
+        if (show) {
+          if (this.settings.filesCollapsed && this.togglePanel) this.togglePanel('files');
+          this.renderOpenedDocuments(true);
+          document.getElementById('opened-documents-search').focus();
+        }
+      },
+      renderOpenedDocuments(force = false) {
+        const list = document.getElementById('opened-documents-list');
+        const input = document.getElementById('opened-documents-search');
+        if (!list || !input || typeof input.value !== 'string') return;
+        const query = input.value.trim().toLocaleLowerCase();
+        const signature = JSON.stringify([query, this.activeTabIndex, this.settings.language,
+          this.tabs.map(t => [t.name, t.filePath, t.isModified])]);
+        if (!force && this._openedDocsSignature === signature) return;
+        this._openedDocsSignature = signature;
+        const fragment = document.createDocumentFragment();
+        this.tabs.forEach((tab, index) => {
+          if (query && !tab.name.toLocaleLowerCase().includes(query) &&
+            !(tab.filePath || '').toLocaleLowerCase().includes(query)) return;
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'opened-document-row' + (index === this.activeTabIndex ? ' active' : '');
+          row.dataset.index = String(index);
+          row.title = tab.filePath || tab.name;
+          if (index === this.activeTabIndex) row.setAttribute('aria-current', 'true');
+          const name = document.createElement('span');
+          name.className = 'opened-document-name';
+          name.textContent = tab.name + (tab.isModified ? ' *' : '');
+          row.appendChild(name);
+          if (tab.filePath) {
+            const path = document.createElement('span');
+            path.className = 'opened-document-path';
+            path.textContent = tab.filePath;
+            row.appendChild(path);
+          }
+          row.addEventListener('click', () => {
+            const currentIndex = this.tabs.indexOf(tab);
+            if (currentIndex >= 0) this.switchTab(currentIndex);
+          });
+          row.addEventListener('keydown', e => {
+            const sibling = e.key === 'ArrowDown' ? row.nextElementSibling :
+              e.key === 'ArrowUp' ? row.previousElementSibling : null;
+            if (sibling) { e.preventDefault(); sibling.focus(); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); input.focus(); }
+          });
+          fragment.appendChild(row);
+        });
+        if (!fragment.childNodes.length) {
+          const empty = document.createElement('div');
+          empty.className = 'opened-documents-empty';
+          empty.textContent = this.t(query ? 'openedDocsNoMatch' : 'openedDocsEmpty');
+          fragment.appendChild(empty);
+        }
+        const scroll = list.scrollTop;
+        list.replaceChildren(fragment);
+        list.scrollTop = query && force ? 0 : scroll;
+        const active = list.querySelector('.active');
+        if (!query && active && list.clientHeight) {
+          const r = active.getBoundingClientRect(), v = list.getBoundingClientRect();
+          if (r.top < v.top) list.scrollTop += r.top - v.top;
+          else if (r.bottom > v.bottom) list.scrollTop += r.bottom - v.bottom;
+        }
+      },
+      refreshDocumentChrome(force = false) {
+        const tab = this.activeTab;
+        const key = JSON.stringify([this.activeTabIndex, tab && tab.name, tab && tab.filePath]);
+        if (force || key !== this._documentChromeKey) {
+          this._documentChromeKey = key;
+          this.refreshDocumentTitle();
+          this.revealActiveTab();
+        }
+        this.renderOpenedDocuments();
+        this.refreshDocumentActions();
+      },
       initTabScroll() {
         this.scrollContainer = document.getElementById('tab-bar-scroll');
         this.scrollLeftBtn = document.getElementById('tab-scroll-left');
@@ -75,7 +259,10 @@
         });
   
         // Update arrows after tab bar changes or window resize
-        const observer = new ResizeObserver(updateArrows);
+        const observer = new ResizeObserver(() => {
+          updateArrows();
+          this.revealActiveTab();
+        });
         observer.observe(this.scrollContainer);
   
         // Also observe the tab bar itself for changes when tabs are added/removed
@@ -87,6 +274,7 @@
   
         // Store updateArrows for external calls (e.g. after updateTabBar)
         this.updateTabScrollArrows = updateArrows;
+        this.initDocumentChrome();
       },
   };
 

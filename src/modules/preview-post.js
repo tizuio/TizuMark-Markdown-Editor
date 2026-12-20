@@ -306,7 +306,7 @@ async function processMermaid(preview, opts) {
   const { isDark, mermaidCache } = opts;
   if (typeof mermaid === 'undefined') return;
 
-  const blocks = Array.from(preview.querySelectorAll('code.language-mermaid'));
+  const blocks = Array.from(preview.querySelectorAll('code.language-mermaid, code.language-flowchart, code.language-mmd'));
   if (blocks.length === 0) return;
 
   const themeKey = isDark ? 'dark' : 'light';
@@ -315,7 +315,20 @@ async function processMermaid(preview, opts) {
   blocks.forEach((block, index) => {
     const pre = block.parentElement;
     const sourceLine = block.dataset.sourceLine;
-    const code = block.textContent;
+    let code = block.textContent;
+    if (block.classList.contains('language-flowchart')) {
+      // Accept explicit Mermaid headers, a bare direction, or just graph statements.
+      // Preserve YAML frontmatter/leading comments and only synthesize a header for rendering.
+      const prefix = code.match(/^(?:\uFEFF)?(?:[ \t]*---[ \t]*\r?\n[\s\S]*?\r?\n[ \t]*---[ \t]*(?:\r?\n|$))?(?:(?:[ \t]*%%[^\n]*|[ \t]*)\r?\n)*/);
+      const offset = prefix ? prefix[0].length : 0;
+      const head = code.slice(0, offset), body = code.slice(offset);
+      if (!/^[ \t]*(?:flowchart|graph)\b/i.test(body)) {
+        const direction = body.match(/^[ \t]*(TD|TB|BT|LR|RL)(?=[ \t]*(?:\r?\n|;|$))/i);
+        code = head + (direction
+          ? 'flowchart ' + direction[1].toUpperCase() + body.slice(direction[0].length)
+          : 'flowchart TD\n' + body);
+      }
+    }
     const cacheKey = themeKey + '::' + code;
 
     const container = document.createElement('div');
@@ -351,6 +364,14 @@ async function processMermaid(preview, opts) {
       await mermaid.run({ nodes: toRender.map(x => x.container) });
     } catch (e) {
       if (typeof console !== 'undefined') console.error('Mermaid rendering error:', e);
+      for (const { container } of toRender) {
+        if (!container.querySelector('svg')) {
+          const error = document.createElement('pre');
+          error.className = 'mermaid-render-error';
+          error.textContent = 'Mermaid: ' + (e && e.message ? e.message : String(e));
+          container.replaceChildren(error);
+        }
+      }
       return;
     }
     // 渲染成功后存入缓存（仅缓存含 SVG 的成功结果，错误信息不缓存）
@@ -395,7 +416,7 @@ function addCopyButtons(preview, opts) {
   const { t } = opts;
   preview.querySelectorAll('pre').forEach(pre => {
     if (pre.querySelector('.copy-btn')) return;
-    if (pre.querySelector('code.language-mermaid')) return;
+    if (pre.querySelector('code.language-mermaid, code.language-flowchart, code.language-mmd')) return;
 
     const btn = document.createElement('button');
     btn.className = 'copy-btn';

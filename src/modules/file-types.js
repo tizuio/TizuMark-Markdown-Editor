@@ -60,6 +60,7 @@
   function classifyFile(name) {
     const e = extOf(name);
     if (!e) return 'unsupported';
+    if (e === 'mmd' || e === 'mermaid') return 'mermaid';
     if (MARKDOWN_EXT.has(e)) return 'markdown';
     if (IMAGE_EXT.has(e)) return 'image';
     if (TEXT_EXT.has(e)) return 'text';

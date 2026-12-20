@@ -14,7 +14,7 @@
   function isMarkdownLink(href) {
     if (!href) return false;
     const clean = href.split('#')[0].split('?')[0];
-    return /\.(md|markdown|mdx)$/i.test(clean);
+    return /\.(md|markdown|mdx|mmd|mermaid)$/i.test(clean);
   }
 
   // 把 href 拆成文件路径和 #锚点。?查询只从路径去掉，不进入文件名。

@@ -12,7 +12,7 @@ let __fs_scanToken = 0;
 // Ctrl+P 检索范围：按文件名搜全部「笔记类」文件。不跳过任何子目录（含 node_modules/.git/dist
 // 等），递归交给 Rust 端一次性原生遍历（search_files 命令），避免逐目录 IPC 串行卡死。
 // 扩展名限制保留（仅 .md/.markdown/.txt），maxResults 兜底防止病态目录树失控。
-const FS_EXTENSIONS = ['md', 'markdown', 'txt'];
+const FS_EXTENSIONS = ['md', 'markdown', 'mmd', 'mermaid', 'txt'];
 const FS_MAX_RESULTS = 50000;
 
 const FILE_ICON = '<svg class="fs-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /></svg>';
@@ -117,7 +117,7 @@ function fsRenderList() {
   if (!__fs_filteredFiles.length) {
     const msg = (__fs_inputEl && __fs_inputEl.value.trim())
       ? '未找到匹配的文件'
-      : '当前工作区没有 .md / .markdown / .txt 文件';
+      : '当前工作区没有 .md / .markdown / .mmd / .mermaid / .txt 文件';
     __fs_listEl.innerHTML = `<div class="file-search-empty">${msg}</div>`;
     return;
   }

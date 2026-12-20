@@ -179,7 +179,7 @@ test('sidebar-split: 面板 header 带图标与标题，上下对齐', async () 
     assert.ok(outlineHeader, '.outline-panel-header 应存在');
     // 文件头：图标 + 「文件」标题
     assert.ok(filesHeader.querySelector('.panel-title-icon'), '文件头应带图标');
-    assert.strictEqual(filesHeader.querySelector('.panel-title').textContent.trim(), '文件', '文件头标题应为「文件」');
+    assert.strictEqual(filesHeader.querySelector('#files-tab [data-i18n="files"]').textContent.trim(), '文件', '文件 tab 标题应为「文件」');
     // 大纲头：图标 + 「大纲」标题
     assert.ok(outlineHeader.querySelector('.panel-title-icon'), '大纲头应带图标');
     assert.strictEqual(outlineHeader.querySelector('.panel-title').textContent.trim(), '大纲', '大纲头标题应为「大纲」');
@@ -394,10 +394,10 @@ test('sidebar-split: 点击文件面板标题切换工作区 + 点击目录路�
   const { w, ed, getInitErr } = await makeEditor();
   try {
     assert.strictEqual(getInitErr(), null, '初始化不应报错');
-    const filesHeader = w.document.querySelector('.files-panel-header .panel-title-group');
+    const filesHeader = w.document.getElementById('btn-sidebar-open-folder');
     const outlineHeader = w.document.querySelector('.outline-panel-header .panel-title-group');
     const folderPathEl = w.document.getElementById('folder-path');
-    assert.ok(filesHeader, '文件面板标题区域应存在');
+    assert.ok(filesHeader, '选择工作区文件夹按钮应存在');
     assert.ok(outlineHeader, '大纲面板标题区域应存在');
     assert.ok(folderPathEl, '目录路径元素应存在');
 

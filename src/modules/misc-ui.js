@@ -293,6 +293,7 @@
         this.showLightbox(src, 'image');
       },
       showLightbox(content, type) {
+        if (this._closeLightbox) this._closeLightbox();
         let scale = 1, tx = 0, ty = 0;
         let naturalW = 0, naturalH = 0;
         let isDragging = false, startX = 0, startY = 0, startTx = 0, startTy = 0;
@@ -313,21 +314,76 @@
           el.src = content;
           el.referrerPolicy = 'no-referrer';
         }
+        const viewer = document.createElement('div');
+        viewer.className = 'lightbox-window';
+        viewer.setAttribute('role', 'dialog');
+        viewer.setAttribute('aria-modal', 'true');
+        const controls = document.createElement('div');
+        controls.className = 'lightbox-window-controls';
+        const maximize = document.createElement('button');
+        maximize.className = 'lightbox-maximize';
+        maximize.type = 'button';
+        const closeButton = document.createElement('button');
+        closeButton.className = 'lightbox-window-close';
+        closeButton.type = 'button';
+        closeButton.title = this.t('close');
+        closeButton.setAttribute('aria-label', this.t('close'));
+        closeButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+        const syncMaximize = () => {
+          const restored = viewer.classList.contains('restored');
+          const label = this.t(restored ? 'maximize' : 'lightboxRestore');
+          maximize.title = label;
+          maximize.setAttribute('aria-label', label);
+          maximize.innerHTML = restored
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>'
+            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 5h10v10M5 9h10v10H5z"/></svg>';
+        };
+        syncMaximize();
+        controls.append(maximize, closeButton);
+        const stage = document.createElement('div');
+        stage.className = 'lightbox-stage';
+        stage.appendChild(el);
         const hint = document.createElement('div');
         hint.className = 'lightbox-hint';
-        hint.innerHTML = '<span>🖱 滚轮缩放 · 拖动平移 · 双击重置 · Esc 关闭</span><span class="lightbox-hint-close">&times;</span>';
-        hint.querySelector('.lightbox-hint-close').addEventListener('click', () => hint.remove());
-        overlay.appendChild(hint);
-        overlay.appendChild(el);
+        hint.textContent = this.t('lightboxControls');
+        viewer.append(controls, stage, hint);
+        overlay.appendChild(viewer);
         document.body.appendChild(overlay);
-  
+        let fitScale = 1;
+        let floatingPosition = null;
+        let windowDrag = null;
+        const clampFloatingPosition = (x, y) => {
+          const r = viewer.getBoundingClientRect();
+          const left = Math.max(0, Math.min(x, window.innerWidth - r.width));
+          const top = Math.max(0, Math.min(y, window.innerHeight - r.height));
+          viewer.style.left = left + 'px';
+          viewer.style.top = top + 'px';
+          floatingPosition = { left, top };
+        };
+        const placeFloatingWindow = () => {
+          if (!viewer.classList.contains('restored')) return;
+          const r = viewer.getBoundingClientRect();
+          const pos = floatingPosition || {
+            left: (window.innerWidth - r.width) / 2,
+            top: (window.innerHeight - r.height) / 2
+          };
+          clampFloatingPosition(pos.left, pos.top);
+        };
+        controls.addEventListener('mousedown', e => {
+          if (e.button !== 0 || e.target.closest('button') || !viewer.classList.contains('restored')) return;
+          const r = viewer.getBoundingClientRect();
+          windowDrag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+          e.preventDefault();
+        });
+        window.addEventListener('resize', placeFloatingWindow);
+
         const updateTransform = () => {
           el.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
         };
   
         const clampTransform = () => {
-          const vw = window.innerWidth;
-          const vh = window.innerHeight;
+          const vw = stage.clientWidth;
+          const vh = stage.clientHeight;
           const maxTx = Math.abs(naturalW * scale - vw) / 2;
           const maxTy = Math.abs(naturalH * scale - vh) / 2;
           tx = Math.max(-maxTx, Math.min(maxTx, tx));
@@ -336,15 +392,16 @@
   
         // Fit to viewport on open
         const initFit = () => {
+          if (!overlay.isConnected) return;
           const rect = el.getBoundingClientRect();
           if (rect.width > 0 && rect.height > 0) {
             naturalW = rect.width;
             naturalH = rect.height;
-            const fitScale = Math.min(window.innerWidth / naturalW, window.innerHeight / naturalH, 1);
-            if (fitScale < 1) {
-              scale = fitScale;
-              updateTransform();
-            }
+            fitScale = Math.min(stage.clientWidth / naturalW, stage.clientHeight / naturalH, 1);
+            scale = fitScale;
+            tx = 0;
+            ty = 0;
+            updateTransform();
           } else {
             requestAnimationFrame(initFit);
           }
@@ -364,15 +421,32 @@
           document.removeEventListener('keydown', onKey);
           document.removeEventListener('mousemove', onMouseMove);
           document.removeEventListener('mouseup', onMouseUp);
+          window.removeEventListener('resize', placeFloatingWindow);
           document.body.style.overflow = wasOverflow;
+          if (this._closeLightbox === close) this._closeLightbox = null;
         };
-        overlay.addEventListener('click', (e) => {
-          if (e.target === overlay) close();
+        this._closeLightbox = close;
+        closeButton.addEventListener('click', close);
+        maximize.addEventListener('click', () => {
+          const restored = viewer.classList.toggle('restored');
+          overlay.classList.toggle('is-restored', restored);
+          viewer.setAttribute('aria-modal', String(!restored));
+          if (restored) placeFloatingWindow();
+          else { viewer.style.left = ''; viewer.style.top = ''; }
+          syncMaximize();
+          // Refit image to changed stage, keeping all controls outside it.
+          el.style.transform = '';
+          scale = 1; tx = 0; ty = 0;
+          requestAnimationFrame(initFit);
+        });
+        overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+        stage.addEventListener('click', (e) => {
+          if (e.target === stage) close();
         });
         const onKey = (e) => { if (e.key === 'Escape') close(); };
         document.addEventListener('keydown', onKey);
   
-        overlay.addEventListener('wheel', (e) => {
+        stage.addEventListener('wheel', (e) => {
           e.preventDefault();
           const oldS = scale;
           scale += e.deltaY < 0 ? 0.15 : -0.15;
@@ -397,6 +471,10 @@
         });
   
         const onMouseMove = (e) => {
+          if (windowDrag) {
+            clampFloatingPosition(e.clientX - windowDrag.dx, e.clientY - windowDrag.dy);
+            return;
+          }
           if (!isDragging) return;
           tx = startTx + (e.clientX - startX);
           ty = startTy + (e.clientY - startY);
@@ -406,6 +484,7 @@
         document.addEventListener('mousemove', onMouseMove);
   
         const onMouseUp = () => {
+          windowDrag = null;
           if (!isDragging) return;
           isDragging = false;
           el.style.cursor = '';
@@ -413,7 +492,7 @@
         document.addEventListener('mouseup', onMouseUp);
   
         el.addEventListener('dblclick', () => {
-          scale = 1;
+          scale = fitScale;
           tx = 0;
           ty = 0;
           updateTransform();
@@ -773,6 +852,8 @@
       const toolbarDropdowns = [
         { btn: 'btn-file', menu: 'file-menu' },
         { btn: 'btn-help', menu: 'help-menu' },
+        // 视图模式下拉（有道云笔记式单按钮）：点击弹出菜单选模式
+        { btn: 'btn-view-mode', menu: 'view-mode-menu' },
       ];
 
       let toolbarHideTimer = null;
@@ -806,6 +887,8 @@
           const isOpening = menuEl.classList.contains('hidden');
           menuEl.classList.toggle('hidden');
           anyToolbarOpen = isOpening;
+          // 无障碍：触发按钮的 aria-expanded 随菜单开合同步
+          btnEl.setAttribute('aria-expanded', String(isOpening));
           if (menu === 'file-menu' && !menuEl.classList.contains('hidden')) this.refreshRecentFiles();
         });
 

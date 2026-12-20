@@ -204,6 +204,7 @@
             multiple: true,
             filters: [
               { name: 'Markdown', extensions: ['md', 'markdown', 'txt'] },
+              { name: 'Mermaid', extensions: ['mmd', 'mermaid'] },
               { name: this.t('allFiles'), extensions: ['*'] }
             ]
           });
@@ -214,15 +215,17 @@
           let openedCount = 0;
   
           for (const filePath of files) {
-            const existingIndex = this.tabs.findIndex(t => t.filePath === filePath);
+            const existingIndex = this.tabs.findIndex(t => t.filePath && this._pathKey(t.filePath) === this._pathKey(filePath));
             if (existingIndex !== -1) {
-              this.switchTab(existingIndex);
+              await this.switchTab(existingIndex);
               continue;
             }
             try {
-              const content = await this.readFileNormalized(filePath);
+              const kind = window.FileTypes.classifyFile(filePath);
+              if (kind === 'unsupported') { this.showToast(this.t('formatUnsupported'), 'warning'); continue; }
+              const content = kind === 'image' ? '' : await this.readFileNormalized(filePath);
               const name = filePath.split(/[/\\]/).pop();
-              this.addTab(name, content, filePath);
+              await this.addTab(name, content, filePath, kind);
               openedCount++;
             } catch (e) {
               console.error('Failed to open file:', filePath, e);
@@ -445,9 +448,6 @@
         return true;
       },
       async openFilePath(filePath) {
-        this._largeFileNoticeDismissed = false;
-        this._previewFocusLine = 0;
-        this.previewWindow = null;
         // 类型判断：unsupported 直接提示，不打开
         const kind = (window.FileTypes && window.FileTypes.classifyFile)
           ? window.FileTypes.classifyFile(filePath)
@@ -460,12 +460,13 @@
         // loading 层按需挂（issue #74）：仅新开文件时显示，覆盖下方 readFileNormalized
         // 的磁盘读取阶段；已存在的 tab 走 switchTab（其内部按需挂——已加载 tab 不闪，
         // 无条件挂叠加 hidePaneLoading 的 180ms 最短显示 = 从文件树点开已打开文件必闪）
-        const existingIndex = this.tabs.findIndex(t => t.filePath === filePath);
+        const existingIndex = this.tabs.findIndex(t => t.filePath && this._pathKey(t.filePath) === this._pathKey(filePath));
         const needsPaneLoad = existingIndex === -1;
         if (needsPaneLoad) this._beginPaneLoad();
         try {
           if (existingIndex !== -1) {
             await this.switchTab(existingIndex);
+            this.revealActiveTab?.();
             this.saveSession();
             return;
           }
@@ -481,18 +482,25 @@
             return;
           }
           const content = await this.readFileNormalized(filePath);
+          const openedWhileReading = this.tabs.findIndex(t => t.filePath && this._pathKey(t.filePath) === this._pathKey(filePath));
+          if (openedWhileReading !== -1) {
+            await this.switchTab(openedWhileReading);
+            this.revealActiveTab?.();
+            this.saveSession();
+            return;
+          }
           const name = filePath.split(/[/\\]/).pop();
           // text：按原始文本显示（不按 Markdown 渲染）；markdown：现有渲染管线
           await this.addTab(name, content, filePath, kind);
           // 按扩展名设置编辑器语法高亮（image 不进入编辑器）
-          if (kind === 'text') {
+          if (kind === 'text' || kind === 'mermaid') {
             const ext = (window.FileTypes && window.FileTypes.extOf) ? window.FileTypes.extOf(filePath) : '';
             this._applyCodeMode(ext);
           } else {
             this._applyCodeMode('md');
           }
           // 视图模式：text 强制编辑；markdown 优先会话记忆（_sessionMdViewMode），其次设置默认视图
-          this.viewMode = (kind === 'text') ? 'edit' : (this._sessionMdViewMode || this.settings.defaultView || 'preview');
+          this.viewMode = (kind === 'text' || kind === 'mermaid') ? 'edit' : (this._sessionMdViewMode || this.settings.defaultView || 'preview');
           this.applyViewMode();
           this.updateWordCount();
           this.setStatus(this.t('fileOpened', { name }));
@@ -509,7 +517,7 @@
         if (!this.cm || typeof this.cm.setOption !== 'function') return;
         // .txt 是纯文本：显式关掉所有语法高亮（不能提前 return，否则会继承上一个标签的 mode）。
         const _ext = (ext || '').toLowerCase();
-        const _isTxt = _ext === 'txt' || (!ext && this.activeTab && this.activeTab.filePath
+        const _isTxt = ['txt', 'mmd', 'mermaid'].includes(_ext) || (!ext && this.activeTab && this.activeTab.filePath
           && /\.txt$/i.test(this.activeTab.filePath));
         if (_isTxt) {
           try { this.cm.setOption('mode', null); } catch (e) { /* CM5 支持 null，兜底忽略 */ }
@@ -565,6 +573,7 @@
               const picked = await dialogSave({
                 filters: [
                   { name: 'Markdown', extensions: ['md'] },
+                  { name: 'Mermaid', extensions: ['mmd', 'mermaid'] },
                   { name: this.t('allFiles'), extensions: ['*'] }
                 ]
               });
@@ -1727,6 +1736,8 @@
       _pathKey(p) {
         return String(p == null ? '' : p)
           .replace(/\\/g, '/')
+          .replace(/^\/\/\?\/UNC\//i, '//')
+          .replace(/^\/\/\?\//, '')
           .replace(/\/{2,}/g, '/')
           .replace(/\/+$/, '')
           .toLowerCase();
@@ -1855,6 +1866,7 @@
             const picked = await dialogSave({
               filters: [
                 { name: 'Markdown', extensions: ['md'] },
+                  { name: 'Mermaid', extensions: ['mmd', 'mermaid'] },
                 { name: this.t('allFiles'), extensions: ['*'] }
               ]
             });
@@ -1880,7 +1892,11 @@
           }
           await this.refreshFileMeta(tab);
           // Ctrl+N 的未命名标签拿到路径后自动打开到编辑区并聚焦
-          if (wasUntitled) await this.finishNewFileOpen();
+          if (wasUntitled) {
+            this._applyCodeMode(window.FileTypes.extOf(path));
+            if (tab.kind === 'mermaid') { this.syncViewModeToTab(); await this.updatePreview(); }
+            await this.finishNewFileOpen();
+          }
           else this.setStatus(`${this.t('saved')}: ${path}`);
           this.saveSession();
         } catch (error) {
@@ -1894,7 +1910,9 @@
           const picked = await dialogSave({
             defaultPath: tab.filePath || `${tab.name}`,
             filters: [
-              { name: 'Markdown', extensions: ['md'] },
+              ...(tab.kind === 'mermaid'
+                ? [{ name: 'Mermaid', extensions: ['mmd', 'mermaid'] }, { name: 'Markdown', extensions: ['md'] }]
+                : [{ name: 'Markdown', extensions: ['md'] }, { name: 'Mermaid', extensions: ['mmd', 'mermaid'] }]),
               { name: this.t('allFiles'), extensions: ['*'] }
             ]
           });
@@ -1909,6 +1927,7 @@
           this.syncViewModeToTab();
           this._applyCodeMode((window.FileTypes && window.FileTypes.extOf) ? window.FileTypes.extOf(path) : '');
           await this.refreshFileMeta(tab);
+          await this.updatePreview();
           if (path !== picked) this.showToast(this.t('nameAutoRenamed', { name: tab.name }), 'info');
           this.setStatus(`${this.t('savedAs')}: ${path}`);
           this.saveSession();
@@ -1990,6 +2009,7 @@
               const path = await dialogSave({
                 filters: [
                   { name: 'Markdown', extensions: ['md'] },
+                  { name: 'Mermaid', extensions: ['mmd', 'mermaid'] },
                   { name: this.t('allFiles'), extensions: ['*'] }
                 ]
               });

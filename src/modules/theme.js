@@ -350,7 +350,7 @@
         let kind = window.FileTypes.classifyFile(tab.filePath);
         let target = 'preview';
         if (kind === 'image') target = 'preview';
-        else if (kind === 'text') target = 'edit';
+        else if (kind === 'text' || kind === 'mermaid') target = 'edit';
         else target = this._sessionMdViewMode || this.settings.defaultView || 'preview'; // md：会话记忆优先，其次默认视图
         if (target === 'wysiwyg') {
           // 所见即所得 + 新文档：旧块表/遮罩全部过期，必须走后台预渲染管线（带 loading 层，
@@ -439,12 +439,14 @@
       // 图片只支持阅读、非 md 明文只支持源码、非 md 不支持所见即所得：
       // 由 setViewMode 的 _kind 守卫逐个弹提示拦截，此处只负责给出下一个候选模式。
       toggleViewMode() {
-        const order = ['preview', 'edit', 'wysiwyg'];
+        const order = this.activeTab && this.activeTab.kind === 'mermaid'
+          ? ['preview', 'edit'] : ['preview', 'edit', 'wysiwyg'];
         const cur = order.indexOf(this.viewMode);
         const next = order[(cur + 1) % order.length];
         this.setViewMode(next);
       },
       applyViewMode() {
+        this.refreshDocumentActions?.();
         const container = document.querySelector('.editor-container');
         // 模式切换后空行提示的行号可能失效（块折叠/展开会改行结构），重置由光标事件重建
         this.resetEmptyLineHint();
@@ -676,7 +678,7 @@
         const tabName = lang === 'en' ? 'User Guide.md' : (lang === 'es' ? 'Guía de uso.md' : '使用说明.md');
         const existingIndex = this.tabs.findIndex(t => t.name === tabName);
         if (existingIndex !== -1) {
-          this.switchTab(existingIndex);
+          await this.switchTab(existingIndex);
           return;
         }
         let content = null;
@@ -710,7 +712,7 @@
           this.reportError('guide');
           return;
         }
-        this.addTab(tabName, content, null);
+        await this.addTab(tabName, content, null);
         this.activeTab.savedContent = content;
         this.activeTab.isGuide = true;
         this.updateTabDisplay();

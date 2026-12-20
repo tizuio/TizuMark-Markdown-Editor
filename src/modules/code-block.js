@@ -72,7 +72,7 @@ function processCodeBlocks(preview, opts) {
     try {
       preview.querySelectorAll('pre code').forEach((block) => {
         const cls = block.className || '';
-        if (/language-(math|mermaid|katex)/.test(cls)) return;
+        if (/language-(math|mermaid|flowchart|mmd|katex)/.test(cls)) return;
         // 已包裹过（上一次渲染的结果）直接跳过，避免对已包 code-line 的内容重复切分/高亮
         if (block.querySelector('.code-scroll')) return;
         // 缓存键纳入行号状态：开/关行号不共用可能不匹配 display 规则的缓存

@@ -81,7 +81,6 @@
         setText('status-text', t('ready'));
         document.getElementById('word-count').textContent = t('words') + ': 0';
         document.getElementById('preview-word-count').textContent = t('previewWords') + ': 0';
-        setPlaceholder('tab-list-input', t('tabListSearch'));
         // issue #119：选中字数若有显示，随语言切换重算文案（编辑器口径即时重算）
         if (this.cm && typeof this.updateSelectionCount === 'function') {
           this.updateSelectionCount(window.WordCount
@@ -235,8 +234,16 @@
         setTitle('outline-close', t('close'));
         setTitle('folder-close', t('closeFolder'));
         setTitle('folder-up', t('folderUp'));
-        setTitle('files-header-open', t('openWorkspaceFolderTitle'));
+        setTitle('btn-sidebar-open-folder', t('openWorkspaceFolderTitle'));
         setTitle('folder-path', t('openContainingFolder'));
+        const openedTab = document.getElementById('opened-documents-tab');
+        if (openedTab) { openedTab.textContent = t('openedDocsTab'); openedTab.title = t('openedDocsTab'); }
+        const openedSearch = document.getElementById('opened-documents-search');
+        if (openedSearch) { openedSearch.placeholder = t('openedDocsSearch'); openedSearch.setAttribute('aria-label', t('openedDocsSearch')); }
+        for (const [id, key] of [['btn-document-undo','documentUndo'], ['btn-document-redo','documentRedo'], ['btn-document-prev','documentPrev'], ['btn-document-next','documentNext']]) {
+          const el = document.getElementById(id);
+          if (el) { el.title = t(key); el.setAttribute('aria-label', t(key)); }
+        }
         // 文件目录排序下拉文案随语言刷新由 _folderSortSelect.applyI18n 统一处理（见下方 SETTINGS DROPDOWN OPTIONS）
         this.updateFolderSortOrderButton();
         this.updateFolderMenuLabel();
@@ -411,9 +418,9 @@
         // Toolbar button titles
         setTitle('btn-file', t('file'));
         setTitle('btn-help', t('help'));
-        setTitle('btn-view-preview', t('viewModeReadTip'));
-        setTitle('btn-view-edit', t('viewModeSourceTip'));
-        setTitle('btn-view-wysiwyg', t('viewModeWysiwygTip'));
+        // 模式菜单项（btn-view-*）不再设原生 title：悬停简介由 layout.js 的自定义
+        // 气泡（#view-mode-tip）负责——原生 title 会与自定义气泡同时弹出（双重提示）
+        // 且遮挡菜单项；无障碍由菜单项自带的 aria-label 承担。
     
         // Items with data-action (format toolbar + context menus)
         const insActionKeys = {
@@ -422,6 +429,7 @@
           'insert-quote': 'quoteBlock',
           'insert-math-block': 'mathBlock',
           'insert-mermaid': 'mermaidChart',
+          'insert-flowchart': 'flowchartChart',
           'insert-hr': 'hr',
           'insert-toc': 'toc',
           'insert-h1': 'heading1',

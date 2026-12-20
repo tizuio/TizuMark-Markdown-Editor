@@ -245,22 +245,26 @@
           </div>
         </div>
         <div class="toolbar-center" data-tauri-drag-region>
-          <div class="view-mode-tabs" id="view-mode-tabs">
-            <button id="btn-view-preview" class="view-mode-tab active" data-mode="preview" data-tip-key="viewModeReadTip">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-              <span>阅读</span>
-            </button>
-            <button id="btn-view-edit" class="view-mode-tab" data-mode="edit" data-tip-key="viewModeSourceTip">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-              <span>源码</span>
-            </button>
-            <button id="btn-view-wysiwyg" class="view-mode-tab" data-mode="wysiwyg" data-tip-key="viewModeWysiwygTip">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
-              <span>实时预览（beta）</span>
-            </button>
-          </div>
+          <span id="active-document-title" class="active-document-title" data-tauri-drag-region></span>
         </div>
         <div class="toolbar-right">
+          <!-- 视图模式下拉（有道云笔记式）：单按钮 + 下拉选择，当前模式高亮。
+               菜单项沿用 btn-view-* 旧 id —— layout.js 的点击绑定与 theme.js
+               applyViewMode 的 .active 同步逻辑无需改动即可工作。 -->
+          <div class="dropdown mode-dropdown">
+            <button id="btn-view-mode" class="toolbar-btn" title="切换视图模式" aria-haspopup="true" aria-expanded="false" aria-label="切换视图模式">
+              <!-- 主图标：左右双向箭头（Lucide arrow-left-right），直指「切换」语义；
+                   B+D 组合：淡底描边 + 主题色图标 + 文字标签，主入口显眼且语义完整 -->
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>
+              <span class="lbl mode-label" data-i18n="viewModeSwitch">切换视图</span>
+              <svg class="dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="dropdown-menu" id="view-mode-menu" role="menu" aria-label="视图模式">
+              <div class="dropdown-item view-mode-tab active" id="btn-view-preview" data-mode="preview" data-tip-key="viewModeReadTip" role="menuitem" aria-label="阅读模式"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>阅读</span><svg class="mode-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
+              <div class="dropdown-item view-mode-tab" id="btn-view-edit" data-mode="edit" data-tip-key="viewModeSourceTip" role="menuitem" aria-label="源码模式"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg><span>源码</span><svg class="mode-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
+              <div class="dropdown-item view-mode-tab" id="btn-view-wysiwyg" data-mode="wysiwyg" data-tip-key="viewModeWysiwygTip" role="menuitem" aria-label="实时预览模式"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg><span>实时预览</span><span class="beta-badge">beta</span><svg class="mode-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
+            </div>
+          </div>
           <button id="btn-reload" class="toolbar-btn" title="重新加载文件">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="23 4 23 10 17 10"/>
@@ -320,6 +324,7 @@
               <div class="dropdown-item" data-action="insert-quote"><span>引用块</span></div>
               <div class="dropdown-item has-desc" data-action="insert-math-block"><span>数学公式</span><span class="shortcut"></span><span class="menu-desc">输入 \ 可唤起 KaTeX 命令补全</span></div>
               <div class="dropdown-item" data-action="insert-mermaid"><span>Mermaid 图表</span><span class="shortcut"></span></div>
+              <div class="dropdown-item" data-action="insert-flowchart"><span>Flowchart 流程图</span><span class="shortcut"></span></div>
               <div class="dropdown-item" data-action="insert-toc"><span>目录 [TOC]</span><span class="shortcut"></span></div>
             </div>
           </div>
@@ -352,6 +357,13 @@
               <div class="dropdown-item" data-action="insert-callout-important"><span>Important 重要</span><span class="shortcut"></span></div>
             </div>
           </div>
+        </div>
+        <div class="document-actions">
+          <button id="btn-document-undo" class="fmt-btn fmt-icon-btn" type="button" title="撤销更改" aria-label="撤销更改"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-2"/></svg></button>
+          <button id="btn-document-redo" class="fmt-btn fmt-icon-btn" type="button" title="重做" aria-label="重做"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5m5 5H10a6 6 0 0 0 0 12h2"/></svg></button>
+          <span class="document-actions-divider"></span>
+          <button id="btn-document-prev" class="fmt-btn fmt-icon-btn" type="button" title="左侧文档" aria-label="左侧文档"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6M5 5v14"/></svg></button>
+          <button id="btn-document-next" class="fmt-btn fmt-icon-btn" type="button" title="右侧文档" aria-label="右侧文档"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6M19 5v14"/></svg></button>
         </div>
         <button class="fmt-btn fmt-collapse-toggle" id="fmt-collapse" title="折叠/展开工具栏">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
@@ -417,11 +429,17 @@
         <!-- 上：文件面板 -->
         <div id="folder-content" class="folder-content sidebar-panel">
           <div class="files-panel-header panel-header">
-            <span class="panel-title-group" id="files-header-open" title="选择/切换工作区文件夹">
-              <svg class="panel-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
-              <span class="panel-title" data-i18n="files">文件</span>
-            </span>
+            <div class="sidebar-tabs" role="tablist" aria-label="文件面板视图">
+              <button id="files-tab" class="sidebar-tab active" type="button" role="tab" aria-selected="true" aria-controls="folder-tree">
+                <svg class="panel-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
+                <span data-i18n="files">文件</span>
+              </button>
+              <button id="opened-documents-tab" class="sidebar-tab" type="button" role="tab" aria-selected="false" aria-controls="opened-documents-panel" data-i18n="openedDocsTab">已打开文档</button>
+            </div>
             <span class="header-actions">
+              <button id="btn-sidebar-open-folder" class="panel-action-btn" type="button" title="选择/切换工作区文件夹" aria-label="选择或切换工作区文件夹">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
+              </button>
               <button id="btn-locate-file" class="panel-action-btn" type="button" title="定位当前文档" aria-label="定位当前文档">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
@@ -445,6 +463,12 @@
             <button id="folder-close" class="folder-close-btn" title="关闭文件夹">&times;</button>
           </div>
           <div id="folder-tree" class="folder-tree"></div>
+          <div id="opened-documents-panel" class="opened-documents-panel hidden">
+            <div class="opened-documents-search-wrap">
+              <input id="opened-documents-search" type="search" placeholder="搜索文件名称…" aria-label="搜索文件名称" autocomplete="off">
+            </div>
+            <div id="opened-documents-list" class="opened-documents-list" aria-label="当前打开的文档"></div>
+          </div>
         </div>
         <!-- 水平拖拽条：调整文件/大纲面板高度比例 -->
         <div id="sidebar-h-resizer" class="sidebar-h-resizer" title="拖拽调整上下比例"></div>
@@ -488,13 +512,6 @@
             </div>
           </div>
           <button id="tab-scroll-right" class="tab-scroll-arrow hidden" title="向右滚动">&#9654;</button>
-          <button id="btn-tab-list" class="tab-list-btn" title="标签页列表 (Ctrl+Shift+B)" aria-label="标签页列表">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" y1="6" x2="10" y2="6"/><line x1="21" y1="12" x2="10" y2="12"/><line x1="21" y1="18" x2="10" y2="18"/><circle cx="5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="18" r="1" fill="currentColor" stroke="none"/></svg>
-          </button>
-          <div id="tab-list-panel" class="tab-list-panel hidden">
-            <input id="tab-list-input" type="text" placeholder="搜索已打开的标签页…" autocomplete="off" spellcheck="false" />
-            <div id="tab-list-list" class="tab-list-list"></div>
-          </div>
         </div>
         <div class="editor-row">
           <div class="editor-pane" id="editor-pane">
@@ -575,7 +592,9 @@
     </main>
 
     <footer class="statusbar">
-      <span id="status-text">就绪</span>
+      <div class="statusbar-left">
+        <span id="status-text">就绪</span>
+      </div>
       <div class="statusbar-right">
         <span id="selection-count" hidden>已选: 0</span>
         <span id="word-count">原始字数: 0</span>
@@ -734,7 +753,7 @@
                 <p>数学公式渲染</p>
               </div>
               <div class="dependency-item">
-                <strong>Mermaid</strong>
+                <strong>Mermaid 12.4.1</strong>
                 <span class="license-badge">MIT</span>
                 <p>图表绘制库</p>
               </div>
@@ -1440,6 +1459,7 @@
     <div class="context-menu-item context-submenu-trigger" data-submenu="ctx-callout"><span>提示块</span><svg class="submenu-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div>
     <div class="context-menu-item has-desc" data-action="insert-math-block"><span>数学公式</span><span class="menu-desc">输入 \ 可唤起 KaTeX 命令补全</span></div>
     <div class="context-menu-item" data-action="insert-mermaid"><span>Mermaid 图表</span></div>
+    <div class="context-menu-item" data-action="insert-flowchart"><span>Flowchart 流程图</span></div>
     <div class="context-menu-separator"></div>
     <div class="context-menu-item" data-action="insert-hr"><span>水平线</span><span class="shortcut"></span></div>
     <div class="context-menu-item" data-action="insert-toc"><span>目录 [TOC]</span></div>
@@ -1581,7 +1601,6 @@
 <script src="modules/katex-hint.js"></script>
 <script src="modules/editor-core.js"></script>
 <script src="modules/tabs.js"></script>
-<script src="modules/tab-list.js"></script>
 <script src="modules/find.js"></script>
 <script src="modules/misc-ui.js"></script>
 <script src="modules/files.js"></script>

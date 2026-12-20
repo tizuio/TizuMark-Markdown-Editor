@@ -742,7 +742,7 @@ body {
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: 6px;
   font-size: calc(var(--ui-font-size) * 0.9231);
   line-height: 24px;
   white-space: nowrap;
@@ -751,6 +751,7 @@ body {
   gap: 4px;
   align-self: center;
   box-sizing: border-box;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .icon {
@@ -759,9 +760,11 @@ body {
   flex-shrink: 0;
 }
 
+/* 菜单是常驻低频区，hover 用底色 + 文字提亮即可；
+   原先 hover 直接染色 accent，五个菜单一起亮太跳、抢正中模式切换的视觉权重。 */
 .toolbar-btn:hover {
   background-color: var(--bg-hover);
-  color: var(--accent-color);
+  color: var(--text-primary);
 }
 
 .window-controls {
@@ -771,6 +774,16 @@ body {
   margin-right: -8px;
   -webkit-app-region: no-drag;
   flex-shrink: 0;
+}
+
+/* 窗口按钮组前的发丝分隔：把「应用功能区」（重载/主题）与「窗口控制」
+   分成两个视觉组，避免一排按钮平铺没有节奏 */
+.window-controls::before {
+  content: '';
+  width: 1px;
+  height: 16px;
+  background-color: var(--border-color);
+  margin: 0 6px 0 2px;
 }
 
 .window-btn {
@@ -807,89 +820,92 @@ body {
   color: var(--accent-text) !important;
 }
 
-/* 分段控件（浅色指示器方案 A）：轨道用 --bg-primary 做「白色胶囊」，
-   轮廓由它与 --bg-toolbar 的明度差界定，不再描边。9 套主题实测 --bg-primary
-   恒比 --bg-toolbar 亮一档（浅色）/ 暗一档（深色），去边框不会丢轮廓。
-   与工具栏上下横线留空隙：轨道总高 22px，工具栏内容区 29px（height 30 - 1px
-   分隔线），flex 居中后上下各余 3.5px。改 padding / 行高会连带改变间隙。 */
-.view-mode-tabs {
-  display: flex;
-  background-color: var(--bg-primary);
-  border: none;
-  border-radius: 20px;
-  padding: 2px;
-  /* 项间距交给 flex gap（原为容器 gap:0 + 相邻项 margin-left:2px 的等价写法，
-     两处维护同一个数值没必要） */
-  gap: 2px;
-  /* 发丝内环用 inset box-shadow 而不是 border：box-shadow 不参与布局，
-     所以在补上「机加工边」的同时不会吃掉上面算好的 3.5px 空隙。
-     颜色取 --text-primary 低透明度 —— 浅色主题是暗边、深色主题是亮边，
-     一套写法在两种主题下都成立（不用为深色再开一条规则）。 */
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
+/* 视图模式下拉（有道云笔记式）：单按钮 + 下拉菜单选模式，当前项主题色淡底高亮。
+   菜单项沿用 .view-mode-tab 类（tooltip 绑定按类查找），几何不再是胶囊轨道。
+   菜单右对齐弹出（按钮贴窗口右缘，左对齐会溢出窗口）。 */
+.mode-dropdown .dropdown-menu {
+  left: auto;
+  right: 0;
+  min-width: 180px;
 }
-
+/* 主入口强调（B+D 组合）：淡底 + 主题色描边 + 主题色图标/文字 + 「切换视图」标签。
+   模式切换是高频主操作，常亮强调与右侧普通工具钮拉开层次；
+   窄窗(≤900px)由 .toolbar-btn span 通用规则隐藏文字，只留图标+描边淡底。 */
+#btn-view-mode {
+  background-color: var(--accent-subtle);
+  border: 1px solid var(--accent-muted);
+  color: var(--accent-pressed);
+  gap: 5px;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+#btn-view-mode .mode-label {
+  font-weight: 500;
+}
+#btn-view-mode:hover {
+  background-color: var(--accent-muted);
+  border-color: var(--accent-hover);
+  color: var(--accent-pressed);
+}
+[data-theme="dark"] #btn-view-mode { color: var(--accent-hover); }
+[data-theme="dark"] #btn-view-mode:hover { color: var(--accent-hover); }
+/* 模式菜单项：图标 + 文字 + 选中对勾；悬停简介气泡仍按 .view-mode-tab 绑定 */
 .view-mode-tab {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 14px;
-  /* 行高锁 1：不锁的话文字行盒随 --ui-font-size 膨胀（界面字号 15px 时行盒 19px、
-     18px 时 26px），胶囊会重新顶满 30px 工具栏甚至被 .toolbar-center 的 overflow
-     裁掉。锁 1 后内容高恒为 max(图标 14, 字号)，胶囊总高 22~25px，各字号下都留有空隙。 */
-  line-height: 1;
+  gap: 8px;
+  padding: 8px 16px;
   border: none;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   cursor: pointer;
   font-size: calc(var(--ui-font-size) * 0.9231);
-  /* 每个属性都要写自己的时长：写成 `transition: background-color, color, ... 0.2s`
-     时只有最后一项拿到 0.2s，其余按规范是 0s —— 实测 background-color/color 均为 0s，
-     切模式是瞬变、没有过渡。 */
-  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
-  border-radius: 16px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  user-select: none;
   -webkit-app-region: no-drag;
 }
 
 .view-mode-tab .icon {
   width: 14px;
   height: 14px;
+  flex-shrink: 0;
 }
 
 .view-mode-tab:hover {
   color: var(--text-primary);
-  background-color: var(--bg-hover);
+  background-color: var(--accent-subtle);
 }
 
-/* 选中项用「主题色淡底 + 主题色文字」而不是实心填充：模式切换不是主操作，
-   实心色块在深色主题下会成为全窗口最亮的一块，抢正文的视觉重心。 */
+/* 当前模式：主题色淡底 + 主题色文字（有道云「分屏编辑」同款高亮语言），
+   右侧对勾进一步锁定「这是当前项」的语义 */
 .view-mode-tab.active {
   background-color: var(--accent-muted);
-  /* issue #100：accent-color 直压 accent-muted 亮色 4.19 / 暗 4.47，略低于正文线。
-     亮色用 accent-pressed（更深，~10:1）；暗色 text 底色更深需更亮文字，用
-     accent-hover（~5.4:1）——dark 下 accent-pressed 反而更暗，必须分开指定。 */
   color: var(--accent-pressed);
-  /* 主题色发丝内环 + 主题自带的一档微投影：选中格看起来像嵌进轨道里的一小片玻璃。
-     环用 inset box-shadow —— 不参与布局，不会撑动胶囊尺寸；--shadow-sm 浅色是
-     rgba(0,0,0,.04)、深色是 .18，同一个写法两套主题都成立。
-     与 :focus-visible（2px outline + 2px offset，画在外面）形态不同，不会被误读成焦点环。 */
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--accent-color) 28%, transparent),
-    var(--shadow-sm);
-  /* 不用 font-weight: 500 加粗选中项 —— 字重变化会改字宽，切换时整个胶囊会跟着跳动。
-     text-shadow 只让笔画外扩 0.3px，观感更实、度量不变（零位移）。 */
-  text-shadow: 0 0 0.3px currentColor;
 }
+[data-theme="dark"] .view-mode-tab.active { color: var(--accent-hover); }
 
-/* 选中项 hover 维持淡底，避免落到上面那条 --bg-hover 灰底上（语义变成「未选中」） */
-.view-mode-tab.active:hover {
-  background-color: var(--accent-muted);
+/* 选中对勾：默认隐藏（占位保持文字不跳），选中态显示 */
+.view-mode-tab .mode-check {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.view-mode-tab.active .mode-check { opacity: 1; }
+
+/* beta 角标：只标第三项，做成小胶囊，不抢菜单文字视线 */
+.view-mode-tab .beta-badge {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--accent-muted);
   color: var(--accent-pressed);
+  font-size: calc(var(--ui-font-size) * 0.6);
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: .2px;
 }
-/* 暗色：accent-muted 底更深（偏黑蓝），文字需提亮到 accent-hover 才过 4.5（~5.4:1） */
-[data-theme="dark"] .view-mode-tab.active,
-[data-theme="dark"] .view-mode-tab.active:hover {
-  color: var(--accent-hover);
-}
+[data-theme="dark"] .view-mode-tab .beta-badge { color: var(--accent-hover); }
 
 /* 所见即所得全量预渲染中：图标换成 spinner，文案换「渲染中」（JS 切换类 + 文本） */
 .view-mode-tab.wysiwyg-rendering .icon {
@@ -971,11 +987,12 @@ body {
   margin-top: 4px;
   background-color: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: 8px;
   box-shadow: var(--shadow-md);
   min-width: 200px;
   z-index: 100;
   padding: 4px 0;
+  overflow: hidden;
 }
 
 .dropdown-menu.hidden {
@@ -1031,7 +1048,8 @@ body {
 }
 
 .dropdown-item:hover {
-  background-color: var(--bg-secondary);
+  /* 主题色淡底而非灰底：与面包屑 hover 同一口径，菜单项悬停目标更明确 */
+  background-color: var(--accent-subtle);
 }
 
 .dropdown-separator {
@@ -1395,9 +1413,11 @@ body {
   align-self: center;
   box-sizing: border-box;
   white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .fmt-btn:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 .fmt-btn .icon {
   width: 14px;
@@ -1526,153 +1546,7 @@ body {
   color: var(--text-primary);
 }
 
-/* 标签页列表面板（Chrome「搜索标签页」同款）：入口按钮 + fixed 浮层。
-   浮层必须 fixed——.tab-bar-wrapper overflow:hidden 会把 absolute 子元素垂直裁掉。
-   left/top/right 由 tab-list.js 打开时按按钮 rect 计算。 */
-.tab-list-btn {
-  width: 24px;
-  height: 24px;
-  border: none;
-  background: transparent;
-  color: color-mix(in srgb, var(--text-secondary) 82%, var(--text-primary));
-  cursor: pointer;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: background-color 0.15s, color 0.15s;
-  -webkit-app-region: no-drag;
-  margin-left: 2px;
-}
 
-.tab-list-btn:hover {
-  background-color: var(--bg-secondary);
-  color: var(--text-primary);
-}
-
-.tab-list-panel {
-  position: fixed;
-  z-index: 2000;
-  width: 360px;
-  max-width: calc(100vw - 16px);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-/* 项目无通用 .hidden 规则（各组件自己配对），面板必须显式配对——
-   否则 display:flex 压过 hidden 语义，面板带着搜索框常驻标签栏（2026-12-18 用户反馈） */
-.tab-list-panel.hidden {
-  display: none;
-}
-
-.tab-list-panel input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 6px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  font-size: calc(var(--ui-font-size) * 0.9231);
-  outline: none;
-}
-
-.tab-list-panel input:focus {
-  border-color: var(--accent-color);
-}
-
-.tab-list-list {
-  max-height: 320px;
-  overflow-y: auto;
-}
-
-.tab-list-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  /* title 属性展示全路径（悬停），行内只显示相对目录避免溢出 */
-  min-width: 0;
-}
-
-.tab-list-item:hover,
-.tab-list-item.selected {
-  background: var(--bg-secondary);
-}
-
-.tab-list-item.active {
-  background: color-mix(in srgb, var(--accent-color) 14%, transparent);
-}
-
-.tab-list-name {
-  color: var(--text-primary);
-  font-size: calc(var(--ui-font-size) * 0.9231);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 1;
-  min-width: 0;
-}
-
-.tab-list-modified {
-  color: var(--accent-color);
-}
-
-.tab-list-dir {
-  color: var(--text-secondary);
-  font-size: calc(var(--ui-font-size) * 0.8462);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 1;
-  min-width: 0;
-  text-align: right;
-}
-
-.tab-list-close {
-  width: 18px;
-  height: 18px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  border-radius: 4px;
-  font-size: calc(var(--ui-font-size) * 1.0769);
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  opacity: 0;
-  transition: opacity 0.12s, background-color 0.12s;
-}
-
-/* 行悬停或键盘选中态时才显 ×（避免视觉噪音）；触屏无 hover 概念，保持可用性兜底 */
-.tab-list-item:hover .tab-list-close,
-.tab-list-item.selected .tab-list-close {
-  opacity: 1;
-}
-
-.tab-list-close:hover {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-}
-
-.tab-list-empty {
-  padding: 14px 8px;
-  text-align: center;
-  color: var(--text-secondary);
-  font-size: calc(var(--ui-font-size) * 0.9231);
-}
 
 .tab {
   display: flex;
@@ -3079,65 +2953,105 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
 .mermaid-container svg { cursor: pointer; }
 
 /* Image Lightbox */
+/* Fullscreen viewer with an independent lower status strip. */
 .image-lightbox {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  /* 亮色模式：浅灰背景（暗色由下方 [data-theme="dark"] 覆盖为深色） */
   background: rgba(243, 244, 246, 0.94);
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: zoom-out;
   backdrop-filter: blur(4px);
 }
 [data-theme="dark"] .image-lightbox {
   background: rgba(0, 0, 0, 0.85);
 }
+.lightbox-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: zoom-out;
+}
 .image-lightbox img {
-  max-width: 90vw;
-  max-height: 90vh;
+  max-width: 100%;
+  max-height: 100%;
   border-radius: 4px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-  cursor: default;
+  cursor: grab;
   user-select: none;
   -webkit-user-drag: none;
 }
-
+.lightbox-svg-wrapper { flex: 0 0 auto; cursor: grab; user-select: none; }
 .lightbox-hint {
-  position: fixed;
-  top: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  /* 亮色：深字浅底（暗色由下方 [data-theme="dark"] 覆盖） */
-  color: rgba(51, 55, 64, 0.92);
-  font-size: calc(var(--ui-font-size) * 1.1538);
-  background: rgba(255, 255, 255, 0.85);
-  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.14);
-  padding: 10px 22px;
-  border-radius: 20px;
-  z-index: 10000;
-  user-select: none;
-  white-space: nowrap;
   display: flex;
   align-items: center;
-  gap: 14px;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  gap: 8px;
+  color: rgba(51, 55, 64, 0.92);
+  font-size: calc(var(--ui-font-size) * .85);
+  background: var(--bg-toolbar);
+  border-top: 1px solid var(--border-color);
+  min-height: 28px;
+  padding: 2px 8px;
+  user-select: none;
 }
 [data-theme="dark"] .lightbox-hint {
   color: rgba(255, 255, 255, 0.9);
   background: rgba(0, 0, 0, 0.55);
-  box-shadow: none;
 }
-.lightbox-hint-close {
+.lightbox-window {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+.image-lightbox.is-restored {
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+.lightbox-window.restored {
+  position: absolute;
+  pointer-events: auto;
+  width: min(70%, 1100px);
+  height: 70%;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  box-shadow: 0 8px 36px rgba(0,0,0,.25);
+}
+.lightbox-window-controls {
+  height: 30px;
+  flex: 0 0 30px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  background: var(--bg-toolbar);
+  border-bottom: 1px solid var(--border-color);
+}
+.lightbox-window.restored .lightbox-window-controls { cursor: move; user-select: none; }
+.lightbox-window-controls button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
   cursor: pointer;
-  font-size: calc(var(--ui-font-size) * 1.5385);
-  line-height: 1;
-  opacity: 0.8;
-  transition: opacity 0.15s;
 }
-.lightbox-hint-close:hover {
-  opacity: 1;
-}
+.lightbox-window-controls button svg { width: 16px; height: 16px; }
+.lightbox-window-controls button:hover { background: var(--bg-hover); }
+.lightbox-window-controls .lightbox-window-close:hover { background: #dc2626; color: #fff; }
 
 /* 编辑器 Ctrl+滚轮缩放提示（顶部居中，样式参考 .lightbox-hint） */
 .zoom-hint {
@@ -8355,14 +8269,7 @@ select option {
   .toolbar-btn span {
     display: none;
   }
-  .view-mode-tab span {
-    display: none;
-  }
-  /* 只显示图标时内容高 14px：垂直内边距保持与正文态一致的「胶囊不贴横线」口径
-     （4px 会让胶囊重新顶满工具栏，见 .view-mode-tabs 注释） */
-  .view-mode-tab {
-    padding: 2px 10px;
-  }
+  /* .view-mode-tab 已改为下拉菜单项：菜单文字不能隐藏，也不需要胶囊内边距调整 */
 }
 
 @media (max-width: 700px) {
@@ -8371,12 +8278,6 @@ select option {
   }
   .toolbar-btn {
     padding: 2px 6px;
-  }
-  .view-mode-tab span {
-    display: none;
-  }
-  .view-mode-tab {
-    padding: 2px 8px;
   }
   .dropdown-arrow {
     display: none;
@@ -9054,3 +8955,107 @@ body .CodeMirror-hints {
 }
 body .CodeMirror-hint { color: inherit; }
 body li.CodeMirror-hint-active { background: var(--accent-color, #08f); color: #fff; }
+
+/* Document navigation: active filename, opened-document sidebar, status controls. */
+/* 文档标题回到标题栏正中（模式切换已改为右侧下拉按钮）：
+   居中、限宽省略，文件名主色 + 全路径弱化，title 属性保留完整路径供悬停查看。 */
+#active-document-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  max-width: min(100%, 560px);
+  min-width: 0;
+  line-height: 1.1;
+  overflow: hidden;
+  white-space: nowrap;
+  flex-shrink: 1;
+  font-size: calc(var(--ui-font-size) * .88);
+}
+#active-document-title .doc-name { color: var(--text-primary); flex-shrink: 0; }
+#active-document-title .doc-path {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  letter-spacing: .1px;
+}
+/* 文件名与全路径之间的中点分隔符：伪元素不进 DOM，refreshDocumentTitle 的
+   textContent 断言（doc-name / doc-path 各自成段）不受影响 */
+#active-document-title .doc-path::before {
+  content: '·';
+  margin-right: 5px;
+  color: var(--text-secondary);
+  opacity: .55;
+}
+/* 窄窗空间不足时隐藏路径、只留文件名，保住正中标题与两侧按钮不打架 */
+@media (max-width: 900px) {
+  #active-document-title .doc-path { display: none; }
+}
+.tab-bar-scroll { container-type: inline-size; }
+.tab-scroll-arrow.hidden { display: flex !important; visibility: hidden; pointer-events: none; }
+.tab.active { width: max-content; max-width: 100cqw; min-width: 0; }
+.tab.active .tab-name { max-width: none; min-width: 0; }
+.document-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.document-actions-divider { height: 14px; border-left: 1px solid var(--border-color); margin: 0 3px; }
+.document-actions .fmt-btn:disabled { opacity: .38; cursor: default; }
+.format-toolbar:not(.collapsed) .fmt-collapse-toggle { margin-left: 0; }
+.format-toolbar.collapsed .document-actions { display: none; }
+.fmt-content { min-width: 0; }
+.statusbar { gap: 10px; padding: 2px 8px; flex-shrink: 0; min-height: 28px; }
+.statusbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
+#status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.statusbar-right { flex-shrink: 0; white-space: nowrap; gap: 10px; }
+.files-panel-header { gap: 3px; }
+.sidebar-tabs { display: flex; align-items: stretch; flex: 1 1 auto; min-width: 0; gap: 3px; }
+/* tab 宽度按内容自适应、不随右侧按钮增减而伸缩——切 tab 时头部保持稳定 */
+.sidebar-tab {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  gap: 4px; flex: 0 0 auto; min-width: 0; padding: 5px 10px 6px;
+  border: 0; border-radius: 5px; background: transparent;
+  color: var(--text-secondary); font-size: calc(var(--ui-font-size) * 0.8462);
+  font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
+}
+.sidebar-tab .panel-title-icon { width: 13px; height: 13px; flex: 0 0 auto; opacity: .8; }
+.sidebar-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
+.sidebar-tab.active { color: var(--text-primary); font-weight: 600; background: var(--bg-hover); }
+.sidebar-tab.active::after {
+  content: ''; position: absolute; left: 8px; right: 8px; bottom: 1px;
+  height: 2px; border-radius: 2px; background: var(--accent-color);
+}
+.sidebar-tab:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
+.show-opened-documents #folder-tree, .show-opened-documents #folder-header { display: none; }
+/* 保留右侧按钮占位，只隐藏不可用者，避免切换 tab 时按钮数量变化导致头部跳动 */
+.show-opened-documents #btn-locate-file, .show-opened-documents #btn-all-folders { visibility: hidden; }
+.opened-documents-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.opened-documents-panel.hidden, .folder-content.panel-collapsed > .opened-documents-panel { display: none; }
+/* 搜索行与文件夹路径栏（.folder-header）同高同底色，两 tab 视觉统一 */
+.opened-documents-search-wrap { padding: 3px 8px; border-bottom: 1px solid var(--border-color); background-color: var(--bg-primary); }
+#opened-documents-search {
+  width: 100%; box-sizing: border-box; height: 20px; padding: 2px 7px;
+  border: 1px solid var(--border-color); border-radius: 4px;
+  background: var(--bg-primary); color: var(--text-primary);
+  font-family: inherit; font-size: calc(var(--ui-font-size) * 0.8462);
+}
+#opened-documents-search::placeholder { color: var(--text-secondary); opacity: 1; }
+.opened-documents-list { overflow: auto; min-height: 0; flex: 1; padding: 4px 0; }
+.opened-document-row { display: flex; width: 100%; flex-direction: column; gap: 1px; margin: 0 4px; padding: 2px 6px; border: none; border-left: 2px solid transparent; border-radius: 4px; text-align: left; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; }
+.opened-document-row:hover { background: var(--bg-hover); color: var(--text-primary); }
+.opened-document-row.active { border-left-color: var(--accent-color); background: var(--accent-subtle); color: var(--accent-color); font-weight: 600; }
+.opened-document-name, .opened-document-path { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opened-document-name { font-size: calc(var(--ui-font-size) * 0.9231); }
+.opened-document-path, .opened-documents-empty { font-size: calc(var(--ui-font-size) * 0.7692); color: var(--text-secondary); }
+.opened-documents-empty { padding: 12px 8px; }
+@media (max-width: 720px) {
+  .statusbar .view-mode-tab { padding: 2px 5px; }
+  .statusbar-right { gap: 5px; }
+  #preview-word-count { display: none; }
+}
+/* Names can wrap; paths retain a single line and a complete native tooltip. */
+.opened-document-name { white-space: normal; overflow-wrap: anywhere; }
+@media (min-width: 621px) {
+  .statusbar .view-mode-tab span { display: inline; }
+}

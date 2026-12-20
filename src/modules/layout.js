@@ -86,13 +86,14 @@
         if (outlineChevron) {
           outlineChevron.addEventListener('click', () => this.togglePanel('outline'));
         }
-        // 文件面板标题（左侧图标+文字）点击 = 弹出文件夹选择，选中后切换工作区
+        // 文件面板的「选择工作区文件夹」按钮点击 = 弹出文件夹选择，选中后切换工作区
         // （无论当前是否已打开工作区都弹选择）；折叠面板仍由 files-chevron 承担。
-        const filesHeader = document.querySelector('.files-panel-header .panel-title-group');
+        const filesHeader = document.getElementById('btn-sidebar-open-folder');
         const outlineHeader = document.querySelector('.outline-panel-header .panel-title-group');
         const folderPathEl = document.getElementById('folder-path');
         if (filesHeader) {
           filesHeader.addEventListener('click', async () => {
+            this.showOpenedDocuments?.(false);
             await this.openFolder();
           });
         }
@@ -1159,7 +1160,7 @@
     // 用 data-tip-key 从 i18n 取文案（用户切语言时经 applyI18n 刷新）；
     // 不用原生 title —— 原生 title 延迟高、无法多行、样式不可控。
     initViewModeTooltips() {
-      const tabs = document.getElementById('view-mode-tabs');
+      const tabs = document.getElementById('view-mode-menu');
       if (!tabs || tabs.dataset.tipBound === '1') return;
       tabs.dataset.tipBound = '1';
       let tip = document.getElementById('view-mode-tip');
@@ -1175,13 +1176,25 @@
         if (!key) return hide();
         tip.textContent = this.t(key) || '';
         tip.classList.remove('hidden');
-        // 气泡水平居中于按钮，并夹在视口内（按钮靠窗口边缘时不溢出）
         const r = btn.getBoundingClientRect();
         const tw = tip.offsetWidth;
+        const th = tip.offsetHeight;
+        // 首选：气泡放菜单项左侧、垂直居中——菜单贴窗口右缘，左边是空的，
+        // 气泡完全离开菜单区域，不遮挡任何选项（旧的上/下定位会盖住相邻项）。
+        const leftAvail = r.left - tw - 8;
+        if (leftAvail >= 8) {
+          tip.style.left = leftAvail + 'px';
+          let top = r.top + r.height / 2 - th / 2;
+          top = Math.max(8, Math.min(top, window.innerHeight - th - 8));
+          tip.style.top = top + 'px';
+          return;
+        }
+        // 兜底（左侧空间不足）：水平居中夹视口 + 上方优先，上方不足翻下方
         let left = r.left + r.width / 2 - tw / 2;
         left = Math.max(8, Math.min(left, window.innerWidth - tw - 8));
         tip.style.left = left + 'px';
-        tip.style.top = (r.bottom + 8) + 'px';
+        const above = r.top - th - 8;
+        tip.style.top = (above >= 8 ? above : r.bottom + 8) + 'px';
       };
       tabs.querySelectorAll('.view-mode-tab').forEach((btn) => {
         btn.addEventListener('mouseenter', () => showFor(btn));
@@ -1189,6 +1202,8 @@
         // 键盘可达：focus 时同样显示（无障碍；title 做不到）
         btn.addEventListener('focus', () => showFor(btn));
         btn.addEventListener('blur', hide);
+        // 下拉菜单项：点击切换后菜单经 document 点击监听自动收起，tooltip 同步隐藏
+        btn.addEventListener('click', hide);
       });
       // 滚动/切标签时按钮位置变化，隐藏气泡避免错位
       window.addEventListener('scroll', hide, true);

@@ -55,14 +55,28 @@
     "windows": {
       "nsis": {
         "installerIcon": "icons/icon.ico",
-        "languages": ["SimpChinese", "English", "Spanish"],
+        "languages": [
+          "SimpChinese",
+          "English",
+          "Spanish"
+        ],
         "displayLanguageSelector": true,
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "startMenuFolder": "TizuMark"
+      },
+      "webviewInstallMode": {
+        "type": "offlineInstaller",
+        "silent": true
       }
     },
     "fileAssociations": [
       {
-        "ext": ["md", "markdown"],
+        "ext": [
+          "md",
+          "markdown",
+          "mmd",
+          "mermaid"
+        ],
         "name": "Markdown",
         "description": "Markdown Document",
         "mimeType": "text/markdown"
