@@ -2,7 +2,7 @@
 // 与 app-core 的 setViewMode 互补，避免重复。
 const test = require('node:test');
 const assert = require('node:assert');
-const { buildEnv, cleanup, delay } = require('./helpers/app-env.cjs');
+const { buildEnv, cleanup, delay, waitForEditor } = require('./helpers/app-env.cjs');
 
 async function makeEditor() {
   const { w } = await buildEnv({ captureInitErr: true });
@@ -260,10 +260,83 @@ test('viewmode: 主入口按钮 B+D 强调（淡底描边 + 切换视图标签 +
   assert.ok(hover, '应有 hover 加深样式块');
   assert.match(hover[0], /var\(--accent-muted\)/, 'hover 应加深为 accent-muted 淡底');
 
-  // 文字标签走 i18n：HTML 挂 data-i18n，三语文案齐备
-  assert.match(html, /data-i18n="viewModeSwitch"/, '按钮应有 data-i18n=viewModeSwitch 的文字标签');
+  // 2026-12-22：按钮文字改为跟随当前模式（applyViewMode 动态写入）——
+  // label 不再挂 data-i18n（applyLanguage 的 [data-i18n] 循环在 applyViewMode 之后
+  // 执行，挂了会把动态模式名覆盖回静态「切换视图」）；HTML 初始文案仅兜底
+  assert.doesNotMatch(html, /class="lbl mode-label" data-i18n="viewModeSwitch"/,
+    'mode-label 不应挂 data-i18n（会覆盖动态模式名）');
+  assert.match(html, /class="lbl mode-label">切换视图</, 'HTML 初始文案仍应保留作 JS 未就绪兜底');
   const i18n = fs.readFileSync(path.join(ROOT, 'src', 'modules', 'i18n-data.js'), 'utf8');
-  for (const text of ["viewModeSwitch: '切换视图'", "viewModeSwitch: 'Switch View'", "viewModeSwitch: 'Cambiar vista'"]) {
+  for (const text of ["viewModeSwitch: '切换视图'", "viewModeSwitch: 'Switch View'", "viewModeSwitch: 'Cambiar vista'",
+    "viewModeCurrentTip: '当前：{mode}，点击切换'", "viewModeCurrentTip: 'Current: {mode}, click to switch'",
+    "viewModeCurrentTip: 'Actual: {mode}, haga clic para cambiar'"]) {
     assert.ok(i18n.includes(text), 'i18n 应含文案: ' + text);
   }
+});
+
+// ── 按钮文字跟随当前模式（2026-12-22 用户反馈：看不出当前在哪个模式）─────────
+test('viewmode: 主按钮文字跟随当前模式，title/aria 提示当前模式', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    const d = w.document;
+    const btn = d.getElementById('btn-view-mode');
+    const label = btn.querySelector('.mode-label');
+    assert.equal(label.textContent, ed.t('viewModeRead'), '启动（阅读模式）按钮应显示「阅读」');
+    assert.ok(btn.title.includes(ed.t('viewModeRead')), 'title 应提示当前模式');
+    await ed.addTab('doc.md', '# hello', 'C:/docs/doc.md');
+    ed.setViewMode('edit');
+    assert.equal(label.textContent, ed.t('viewModeSource'), '切源码后按钮应显示「源码」');
+    assert.ok(btn.title.includes(ed.t('viewModeSource')), 'title 应随切换更新');
+    assert.equal(btn.getAttribute('aria-label'), btn.title, 'aria-label 应与 title 同步');
+    ed.setViewMode('preview');
+    assert.equal(label.textContent, ed.t('viewModeRead'), '切回阅读应恢复「阅读」');
+    // 语言切换后 applyLanguage 会跑 [data-i18n] 循环 + applyViewMode：
+    // 模式名应以目标语言重写、不被静态键覆盖
+    ed.settings.language = 'en';
+    ed.applyLanguage();
+    assert.equal(label.textContent, ed.t('viewModeRead'), '切英文后按钮应显示 Read（不被 data-i18n 覆盖）');
+  } finally { cleanup(w); }
+});
+
+// ── 记住上次视图（viewModeLast，2026-12-21 用户需求）────────────────────────
+test('viewmode: 上次视图 viewModeLast 落盘——md 手动切换持久化，强制切换不污染', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    // 未命名（无 filePath）切换不落盘：守卫条件与 _sessionMdViewMode 一致
+    ed.setViewMode('edit');
+    assert.equal(ed.settings.viewModeLast, 'preview', '未命名标签切换不应写入记忆');
+    // md 且有 filePath 的手动切换 → 持久化
+    await ed.addTab('doc.md', '# hello', 'C:/docs/doc.md');
+    ed.setViewMode('edit');
+    assert.equal(ed.settings.viewModeLast, 'edit', 'md 手动切换应写入 viewModeLast');
+    assert.equal(JSON.parse(w.localStorage.getItem('tizumark-settings')).viewModeLast, 'edit',
+      'viewModeLast 应落盘 localStorage');
+    ed.setViewMode('preview');
+    assert.equal(JSON.parse(w.localStorage.getItem('tizumark-settings')).viewModeLast, 'preview',
+      '再次切换应更新落盘值');
+  } finally { cleanup(w); }
+});
+
+test('viewmode: 重启还原——启动用 viewModeLast 初始化 viewMode 与会话记忆', async () => {
+  const { w } = await buildEnv({
+    captureInitErr: true,
+    seedStorage: (ls) => ls.setItem('tizumark-settings', JSON.stringify({ viewModeLast: 'edit' })),
+  });
+  try {
+    const ed = await waitForEditor(w);
+    assert.equal(ed.viewMode, 'edit', '上次关闭时是源码模式，重启应直接进源码模式');
+    assert.equal(ed._sessionMdViewMode, 'edit', '会话级 md 记忆应同步初始化（恢复的 md 标签沿用）');
+    // 非法存档值回退 defaultView（类型校验 + 白名单双保险）
+  } finally { cleanup(w); }
+});
+
+test('viewmode: 重启还原——存档 viewModeLast 非法值回退 defaultView', async () => {
+  const { w } = await buildEnv({
+    captureInitErr: true,
+    seedStorage: (ls) => ls.setItem('tizumark-settings', JSON.stringify({ viewModeLast: 'hacked' })),
+  });
+  try {
+    const ed = await waitForEditor(w);
+    assert.equal(ed.viewMode, ed.settings.defaultView, '非法 viewModeLast 应回退默认视图');
+  } finally { cleanup(w); }
 });

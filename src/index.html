@@ -256,10 +256,13 @@
               <!-- 主图标：左右双向箭头（Lucide arrow-left-right），直指「切换」语义；
                    B+D 组合：淡底描边 + 主题色图标 + 文字标签，主入口显眼且语义完整 -->
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>
-              <span class="lbl mode-label" data-i18n="viewModeSwitch">切换视图</span>
+              <!-- 按钮文字跟随当前模式（applyViewMode 动态写入，初始文案仅 JS 未就绪兜底）；
+                   故不挂 data-i18n——applyLanguage 的 [data-i18n] 循环在 applyViewMode 之后
+                   执行，挂了会把动态模式名覆盖回静态「切换视图」 -->
+              <span class="lbl mode-label">切换视图</span>
               <svg class="dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
-            <div class="dropdown-menu" id="view-mode-menu" role="menu" aria-label="视图模式">
+            <div class="dropdown-menu hidden" id="view-mode-menu" role="menu" aria-label="视图模式">
               <div class="dropdown-item view-mode-tab active" id="btn-view-preview" data-mode="preview" data-tip-key="viewModeReadTip" role="menuitem" aria-label="阅读模式"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>阅读</span><svg class="mode-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
               <div class="dropdown-item view-mode-tab" id="btn-view-edit" data-mode="edit" data-tip-key="viewModeSourceTip" role="menuitem" aria-label="源码模式"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg><span>源码</span><svg class="mode-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
               <div class="dropdown-item view-mode-tab" id="btn-view-wysiwyg" data-mode="wysiwyg" data-tip-key="viewModeWysiwygTip" role="menuitem" aria-label="实时预览模式"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg><span>实时预览</span><span class="beta-badge">beta</span><svg class="mode-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>

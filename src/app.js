@@ -71,6 +71,17 @@ class MarkdownEditor {
     this._largeFileNoticeSessionSuppressed = false;
 
     this.settings = this.loadSettings();
+    // 记住上次关闭软件时的视图（viewModeLast，仅 md 手动切换落盘）：
+    // 白名单校验后初始化 viewMode 与会话级 md 记忆——启动首屏即上次视图，
+    // 恢复会话的 md 标签经 syncViewModeToTab 也用同一记忆；无存档回退 defaultView。
+    {
+      const VIEW_MODES = ['preview', 'edit', 'wysiwyg'];
+      const last = VIEW_MODES.includes(this.settings.viewModeLast)
+        ? this.settings.viewModeLast
+        : (this.settings.defaultView || 'preview');
+      this.viewMode = last;
+      this._sessionMdViewMode = last;
+    }
     this.shortcuts = this.loadShortcuts();
     this.shortcutScheme = this.loadShortcutScheme();
     this._recentFiles = [];

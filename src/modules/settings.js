@@ -18,6 +18,10 @@
           themeMode: 'light',
           colorScheme: 'default',
           defaultView: 'preview',
+          // 上次使用的视图（md 且有 filePath 的手动切换时落盘）：重启后优先于
+          // defaultView 还原「上次关闭软件时的视图」；仅记 md 手动切换，
+          // 图片/txt/mermaid 的强制视图切换不污染记忆。
+          viewModeLast: 'preview',
           scrollSync: true,
           // 源码模式进入时右侧预览默认折叠（false=官方现状，向后兼容）
           previewCollapsedByDefault: false,

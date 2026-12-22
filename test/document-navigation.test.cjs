@@ -77,12 +77,44 @@ test('history and neighboring tab controls operate on the active document only',
   });
 });
 
+test('title bar shows unsaved badge while modified and clears it after save/tab switch', async () => {
+  await withEditor({}, async (w, ed) => {
+    const d = w.document;
+    await ed.addTab('a.md', 'a-content', 'C:/a.md');
+    ed.refreshDocumentTitle();
+    const title = d.getElementById('active-document-title');
+    assert.equal(title.querySelector('.doc-unsaved'), null, '已保存状态不应有未保存徽章');
+    // 打字路径：cm change → updateTabDisplay → refreshDocumentChrome → 徽章出现
+    ed.setViewMode('edit');
+    ed.cm.replaceRange('x', { line: 0, ch: 0 });
+    let badge = title.querySelector('.doc-unsaved');
+    assert.ok(badge, '修改后顶栏应出现未保存徽章');
+    assert.equal(badge.textContent, ed.t('docUnsaved'), '徽章文案走 i18n');
+    assert.equal(badge.nextSibling, title.querySelector('.doc-path'), '徽章应在文件名后、路径前');
+    // 保存后徽章消失（saveFile → updateTabDisplay 同路径）
+    ed.activeTab.savedContent = ed.activeTab.content;
+    ed.updateTabDisplay();
+    assert.equal(title.querySelector('.doc-unsaved'), null, '保存后徽章应消失');
+    // 徽章跟随活动标签：b.md 修改态 → 徽章出现；切回已保存的 a.md → 徽章消失
+    await ed.addTab('b.md', 'b-content', 'C:/b.md');
+    ed.activeTab.savedContent = '';
+    ed.updateTabDisplay();
+    assert.ok(title.querySelector('.doc-unsaved'), '切到未保存标签应显示徽章');
+    await ed.switchTab(ed.tabs.findIndex((t) => t.name === 'a.md'));
+    await delay(50);
+    assert.equal(ed.activeTab.name, 'a.md');
+    assert.equal(d.getElementById('active-document-title').querySelector('.doc-unsaved'), null,
+      '切回已保存标签徽章应消失');
+  });
+});
+
 test('mode switch is a right-side dropdown; lightbox controls are outside the zoom stage and close the viewer', async () => {
   await withEditor({}, async (w, ed) => {
     const d = w.document;
     // 2026-12-20 重构：模式切换改为顶栏右侧单按钮 + 下拉菜单（有道云笔记式）
     const menu = d.getElementById('view-mode-menu');
     assert.ok(menu && menu.closest('.mode-dropdown') && menu.closest('.toolbar-right'), '模式下拉菜单应在顶栏右侧的 .mode-dropdown 内');
+    assert.ok(menu.classList.contains('hidden'), '视图下拉默认应收起（2026-12-21 用户反馈：启动即展开是回归）');
     assert.ok(d.getElementById('btn-view-mode'), '应有触发下拉的单按钮');
     assert.ok(!d.querySelector('.toolbar-center #view-mode-tabs'), '正中不应再保留胶囊容器');
     assert.ok(!d.querySelector('#format-toolbar #view-mode-tabs'), '模式切换不应留在格式工具栏');

@@ -117,6 +117,8 @@
         nameEl.className = 'doc-name';
         nameEl.textContent = name;
         title.appendChild(nameEl);
+        // 未保存醒目标识：与标签页文件名后的 * 同语义，顶栏用实色徽章更醒目
+        if (tab && tab.isModified) title.appendChild(this._buildDocUnsavedBadge());
         if (path && path !== name) {
           const pathEl = document.createElement('span');
           pathEl.className = 'doc-path';
@@ -124,6 +126,33 @@
           title.appendChild(pathEl);
         }
         title.title = path;
+      },
+      // 构造顶栏「未保存」徽章：独立成方法供 refreshDocumentTitle 与
+      // refreshDocumentDirtyBadge（脏状态翻转时重建）共用
+      _buildDocUnsavedBadge() {
+        const badge = document.createElement('span');
+        badge.className = 'doc-unsaved';
+        badge.textContent = this.t('docUnsaved');
+        badge.title = this.t('docUnsavedTip');
+        return badge;
+      },
+      // 轻量刷新顶栏未保存徽章（chrome key 不含 isModified，脏状态翻转走这里）：
+      // 打字（cm change→updateTabDisplay→refreshDocumentChrome）、保存、外部变更等
+      // 路径自动生效；已挂载且仍需要 → 不动，缺失/多余 → 重建/移除
+      refreshDocumentDirtyBadge() {
+        const title = document.getElementById('active-document-title');
+        if (!title) return;
+        const badge = title.querySelector('.doc-unsaved');
+        const need = !!(this.activeTab && this.activeTab.isModified);
+        if (need && !badge) {
+          // 插到文件名之后、路径之前，与全量渲染的结构一致
+          const nameEl = title.querySelector('.doc-name');
+          const el = this._buildDocUnsavedBadge();
+          if (nameEl && nameEl.nextSibling) title.insertBefore(el, nameEl.nextSibling);
+          else title.insertBefore(el, title.firstChild);
+        } else if (!need && badge) {
+          badge.remove();
+        }
       },
       revealActiveTab() {
         const container = document.getElementById('tab-bar-scroll');
@@ -220,6 +249,9 @@
           this.refreshDocumentTitle();
           this.revealActiveTab();
         }
+        // 脏状态（isModified）不在 chrome key 里：轻量同步一次顶栏未保存徽章，
+        // 打字（cm change→updateTabDisplay）/保存（saveFile→updateTabDisplay）自动生效
+        this.refreshDocumentDirtyBadge();
         this.renderOpenedDocuments();
         this.refreshDocumentActions();
       },

@@ -8990,6 +8990,25 @@ body li.CodeMirror-hint-active { background: var(--accent-color, #08f); color: #
   color: var(--text-secondary);
   opacity: .55;
 }
+/* 顶栏「未保存」徽章：与标签页文件名后的 * 同语义，顶栏实色更醒目（用户反馈） */
+#active-document-title .doc-unsaved {
+  flex-shrink: 0;
+  font-size: calc(var(--ui-font-size) * .72);
+  font-weight: 600;
+  line-height: 1;
+  padding: 3px 8px;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--danger-color, #e5484d);
+  animation: doc-unsaved-pulse 2.2s ease-in-out infinite;
+}
+@keyframes doc-unsaved-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .72; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #active-document-title .doc-unsaved { animation: none; }
+}
 /* 窄窗空间不足时隐藏路径、只留文件名，保住正中标题与两侧按钮不打架 */
 @media (max-width: 900px) {
   #active-document-title .doc-path { display: none; }
