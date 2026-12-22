@@ -25,7 +25,11 @@ $TimestampUrl = if ($env:CODE_SIGN_TIMESTAMP_URL) {
 }
 
 # signtool.exe 路径（自动在 Windows Kits 中搜索绝对路径，避免依赖 PATH）
-$SignTool = @(Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue)[0]
+# 优先取 x64 目录的 signtool（Recurse 首个匹配可能是 arm\signtool.exe，x64 系统无法运行）
+$SignTool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+    Where-Object { $_.Directory.Name -eq 'x64' } |
+    Sort-Object FullName -Descending |
+    Select-Object -First 1
 if ($SignTool) { $SignTool = $SignTool.FullName } else { $SignTool = "signtool.exe" }
 
 # 如果证书主题名称未配置，尝试使用默认方式签名

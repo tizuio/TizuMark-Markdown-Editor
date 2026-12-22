@@ -921,6 +921,8 @@
         // initEventListeners 后续步骤（否则 initTabDragEvents 等监听永远挂不上）
         if (!btnEl || !menuEl) return;
         const dropdown = btnEl.closest('.dropdown');
+        // 按钮不在 .dropdown 容器内（测试环境动态建元素）同样跳过，理由同上
+        if (!dropdown) return;
 
         const closeMenu = () => {
           toolbarHideTimer = setTimeout(() => {
