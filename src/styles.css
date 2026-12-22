@@ -6222,6 +6222,18 @@ body.is-resizing-row .sidebar-h-resizer {
   overflow: hidden;
 }
 
+/* 拖到编辑器的插入态影子变体：accent 描边提示「插入」语义（与移动相区分） */
+.tree-drag-ghost.tree-drag-ghost--insert {
+  opacity: 0.95;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--accent-color);
+}
+
+/* 拖树文件悬停编辑区（插入链接/图片）：容器 accent 描边落点提示 */
+.editor-container.tree-drop-insert {
+  box-shadow: inset 0 0 0 2px var(--accent-color);
+}
+
 body.tree-dragging,
 body.tree-dragging * {
   cursor: inherit !important;
