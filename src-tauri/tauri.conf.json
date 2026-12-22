@@ -63,10 +63,6 @@
         "displayLanguageSelector": true,
         "installMode": "currentUser",
         "startMenuFolder": "TizuMark"
-      },
-      "webviewInstallMode": {
-        "type": "offlineInstaller",
-        "silent": true
       }
     },
     "fileAssociations": [

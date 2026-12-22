@@ -5,11 +5,14 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(root,p), 'utf8');
 
-test('Windows installer embeds offline WebView2 runtime and retains file associations', () => {
+test('Windows installer keeps under gitee 100MB limit and retains file associations', () => {
   const config = JSON.parse(read('src-tauri/tauri.conf.json'));
   assert.equal(config.bundle.active, true);
   assert.equal(config.bundle.targets, 'all');
-  assert.deepEqual(config.bundle.windows.webviewInstallMode, {type:'offlineInstaller',silent:true});
+  // 红线：Gitee Release 附件硬限制 100MB，且应用内自动更新走 Gitee 下载 setup.exe。
+  // webviewInstallMode:'offlineInstaller' 会内嵌 ~290MB WebView2 离线运行时（v1.3.0 教训），
+  // 必须保持默认 downloadBootstrapper（安装时联网下载 WebView2）。
+  assert.notEqual(config.bundle.windows.webviewInstallMode?.type, 'offlineInstaller');
   assert.equal(config.bundle.windows.nsis.installMode, 'currentUser');
   assert.equal(config.bundle.windows.nsis.startMenuFolder, 'TizuMark');
   assert.ok(config.bundle.windows.nsis.languages.includes('SimpChinese'));

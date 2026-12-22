@@ -67,12 +67,28 @@ function uploadFile(releaseId, filePath) {
     const req = https.request(options, (res) => {
       let data = '';
       res.on('data', (chunk) => data += chunk);
-      res.on('end', () => { try { resolve(JSON.parse(data)); } catch { resolve(data); } });
+      res.on('end', () => {
+        // 校验状态码（教训：Gitee 附件 100MB 限制返回 400 时，旧版静默 resolve 还打印 Uploaded）
+        if (res.statusCode === 200 || res.statusCode === 201) {
+          try { resolve(JSON.parse(data)); } catch { resolve(data); }
+        } else {
+          reject(new Error(`上传 ${path.basename(filePath)} 失败 HTTP ${res.statusCode}: ${String(data).slice(0, 200)}`));
+        }
+      });
     });
     req.on('error', reject);
     req.write(body);
     req.end();
   });
+}
+
+// === 上传后核对附件清单（防部分成功静默漏报）===
+async function verifyAssets(releaseId, expectedNames) {
+  const j = await apiRequest('GET', `/${releaseId}`);
+  const actual = (j.assets || []).map(a => a.name);
+  const missing = expectedNames.filter(n => !actual.includes(n));
+  if (missing.length) throw new Error('附件缺失: ' + missing.join(', ') + '（实际: ' + actual.join(', ') + '）');
+  console.log('附件核对通过: ' + expectedNames.join(', '));
 }
 
 // === 主流程 ===
@@ -92,5 +108,8 @@ function uploadFile(releaseId, filePath) {
     await uploadFile(release.id, f);
     console.log('Uploaded: ' + path.basename(f));
   }
+  // 上传后核对附件齐全（Gitee 100MB 限制等失败必须暴露）
+  await verifyAssets(release.id, files.map(f => path.basename(f)).filter(n =>
+    fs.existsSync(path.join(releaseDir, n))));
   console.log('All done!');
 })().catch(e => { console.error('FAILED:', e.message); process.exit(1); });
