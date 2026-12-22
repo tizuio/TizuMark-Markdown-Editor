@@ -63,6 +63,8 @@ npm run build
 
 构建失败？检查版本号三处（package.json / tauri.conf.json / Cargo.toml）是否一致。
 
+**🚨 体积红线（v1.3.0 教训，构建后必查）**：Gitee 附件硬限制 100MB，自动更新走 Gitee 下载 setup.exe。核对产物体积：NSIS ≈10MB、MSI ≈13MB、绿色版 ≈26MB。若 NSIS/MSI 达数百 MB，是 `tauri.conf.json` 的 `webviewInstallMode` 被改为 `offlineInstaller`（内嵌 ~290MB WebView2）——**禁止使用该配置**，保持默认；体积超标必须停下修复，不允许带病上传。
+
 ## 步骤 3：复制到本地归档
 
 ```powershell
@@ -267,6 +269,14 @@ node -e "const https=require('https');https.get('https://gitee.com/api/v5/repos/
 
 确认 Gitee Release body 中文显示正常。
 
+**发布检查清单（每版强制，v1.3.0 教训——不能只信脚本输出，脚本可能静默失败）：**
+
+1. **附件清单核对**：API 拉取 Release assets，必须 4/4 齐全（setup.exe / msi / 绿色版 exe / update json）。Gitee 超 100MB 会返回 400「文件大小已超出限制」导致漏件。
+2. **下载链接实测**：逐个 `curl -sIL` 三个安装包 + update json 的 `releases/download/v{version}/...` 链接，**最终 HTTP 200 才算过**（API 列出 ≠ 可下载）。
+3. **签名回填后再次提交推送** `update-windows-x86_64.json`，并验证 Gitee raw 端点已吐新版本号 + 新签名（老版本升级通道）。
+4. **`check-updater.cjs --release` 全过**（0 错误 0 警告）。
+5. **GitHub 端独立核对**：4 附件齐全 + 链接 200（两端可能不一致，v1.3.0 曾 Gitee 漏传而 GitHub 正常）。
+
 ## 步骤 9：提交推送
 
 ```powershell
@@ -295,4 +305,8 @@ git push
 - [ ] Gitee Release 已创建并上传 4 个附件
 - [ ] GitHub Release 已创建并上传 4 个附件
 - [ ] Gitee Release 中文验证通过
+- [ ] 附件清单 4/4 齐全（Gitee 与 GitHub 两端独立核对）
+- [ ] 三个安装包 + update json 下载链接 curl 实测 HTTP 200（两端）
+- [ ] 安装包体积正常（NSIS ≈10MB，无 offlineInstaller 内嵌膨胀）
+- [ ] 签名回填已提交推送，Gitee raw 端点吐新版本
 - [ ] 代码已提交推送

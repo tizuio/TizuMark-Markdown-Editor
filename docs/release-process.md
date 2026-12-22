@@ -77,7 +77,9 @@
        ↓
 ⑧ 验证 Release body 中文显示
        ↓
-⑨ 提交推送代码（含版本号改动）
+⑨ 发布检查清单（3.8，v1.3.0 教训，全部强制）
+       ↓
+⑩ 提交推送代码（含版本号改动）
 ```
 
 ---
@@ -139,6 +141,8 @@ npm run build
 | NSIS 安装包 | `src-tauri/target/release/bundle/nsis/TizuMark_{version}_x64-setup.exe` |
 | MSI 安装包 | `src-tauri/target/release/bundle/msi/TizuMark_{version}_x64_en-US.msi` |
 | 绿色版（免安装） | `src-tauri/target/release/TizuMark_{version}_x64.exe`（postbuild 自动生成） |
+
+> **🚨 安装包体积红线（构建后必查，v1.3.0 教训）**：Gitee Release 附件有 **100MB 硬限制**，且应用内自动更新走的正是 Gitee 上的 setup.exe 下载链接。构建完成后必须核对三种产物体积：**NSIS 约 10MB、MSI 约 13MB、绿色版约 26MB**。若 NSIS/MSI 突然涨到数百 MB，通常是 `tauri.conf.json` 的 `bundle.windows.webviewInstallMode` 被改成 `offlineInstaller`（内嵌 ~290MB WebView2 离线运行时）——**该配置禁止使用**（installer 测试已有红线断言），必须保持默认 `downloadBootstrapper`。体积超标时发布必须停下，不允许带病上传。
 
 > **rendered bundle 说明**：`src/unified-renderer.js` 是渲染管的唯一真相源。任何对 Markdown 渲染逻辑、HTML 清理规则、sanitize schema 的修改，都必须修改此文件后执行 `npm run build:renderer` 重新打包。**切勿直接修改 `src/lib/unified-bundle.js`。** 详见 `scripts/build-renderer.mjs`。
 
@@ -350,9 +354,55 @@ function uploadFile(releaseId, filePath) {
 node scripts/release.js
 ```
 
+> **内置核对（v1.3.0 教训）**：脚本上传已带 HTTP 状态码校验，且上传完成后会自动核对 Release 附件清单（缺件即报错中断，杜绝「上传失败还打印 Uploaded」的静默漏报）。脚本成功 ≠ 发布完成，仍须执行 3.8 检查清单。
+
 完成后删除临时脚本（或保留在 `scripts/` 目录供下次使用）。
 
-### 3.8 验证
+### 3.8 发布检查清单（每版强制执行，v1.3.0 教训）
+
+> **原则**：不能只信脚本输出——脚本可能静默失败（v1.3.0 上传失败还打印「Uploaded」）。以下检查全部通过才算发布完成，任何一项不过都必须修复后重发。
+
+#### 8.1 附件清单核对（API 层）
+
+上传完成后核对 Release 附件 **4/4 齐全**（`scripts/release.js` 已内置自动核对，人工再确认一次）：
+
+```bash
+node -e "
+const https=require('https');
+https.get('https://gitee.com/api/v5/repos/tizu/TizuMark-Markdown-Editor/releases/tags/v{version}',
+  {headers:{'Authorization':'Bearer ' + process.env.GITEE_TOKEN}},
+  r=>{let d='';r.on('data',c=>d+=c);r.on('end',()=>{
+    const j=JSON.parse(d);
+    (j.assets||[]).forEach(a=>console.log(a.name));
+  })})"
+```
+
+应看到：`TizuMark_{version}_x64-setup.exe`、`TizuMark_{version}_x64_en-US.msi`、`TizuMark_{version}_x64.exe`、`update-windows-x86_64.json`。**缺任何一件都说明上传失败**（大文件超 Gitee 100MB 限制时 Gitee 返回 400：`文件大小已超出限制：100 MB`）。
+
+#### 8.2 下载链接实测（必须 curl -I，API 列出 ≠ 可下载）
+
+逐个实测三个安装包 + update JSON 的真实下载链接，**以最终 HTTP 200 为准**（此前 404 教训）：
+
+```bash
+for f in TizuMark_{version}_x64-setup.exe TizuMark_{version}_x64_en-US.msi TizuMark_{version}_x64.exe update-windows-x86_64.json; do
+  curl -sIL "https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v{version}/$f" | grep "^HTTP" | tail -1
+done
+```
+
+#### 8.3 签名与更新端点
+
+- `node scripts/check-updater.cjs --release` 全过（0 错误 0 警告，GitHub latest 未发时允许该一条警告）
+- 签名回填后的 `update-windows-x86_64.json` 必须**再次提交推送**（raw 端点要在 master 上读到）
+
+#### 8.4 raw 更新端点验证（老版本升级通道）
+
+```bash
+curl -sL "https://gitee.com/tizu/TizuMark-Markdown-Editor/raw/master/update-windows-x86_64.json" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const j=JSON.parse(d);console.log('raw version:',j.version,'| sig len:',j.platforms['windows-x86_64'].signature.length)})"
+```
+
+确认 raw 端点已吐**新版本号 + 新签名**（老版本用户的自动更新从这里读取）。
+
+#### 8.5 Release body 中文显示
 
 确认 Gitee Release body 中文显示正常：
 
@@ -367,6 +417,14 @@ https.get('https://gitee.com/api/v5/repos/tizu/TizuMark-Markdown-Editor/releases
     console.log('body contains 下载:',j.body.includes('下载'))
   })
 })"
+```
+
+#### 8.6 GitHub 端同步核对（若同步发布）
+
+GitHub Release 同样核对 4 附件齐全 + 下载链接 200（v1.3.0 曾出现 Gitee 漏传而 GitHub 正常的情况，两端独立验证）：
+
+```bash
+curl -sIL "https://github.com/tizuio/TizuMark-Markdown-Editor/releases/download/v{version}/TizuMark_{version}_x64-setup.exe" | grep "^HTTP" | tail -1
 ```
 
 ### 3.9 GitHub 发布（可选）
