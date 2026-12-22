@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.2.9-blue" alt="Versión">
+  <img src="https://img.shields.io/badge/Version-1.3.0-blue" alt="Versión">
   <img src="https://img.shields.io/badge/Windows-7%2B-brightgreen" alt="Windows">
   <img src="https://img.shields.io/badge/macOS-Planificado-lightgrey" alt="macOS">
   <img src="https://img.shields.io/badge/Linux-Planificado-lightgrey" alt="Linux">
@@ -58,9 +58,9 @@ No faltan editores de Markdown en el mundo. Sin embargo, la mayoría cae en uno 
 - 🧭 **Esquema de navegación inteligente**: Analiza la jerarquía de títulos (H1–H6), permitiendo navegar con un solo clic.
 - 📐 **Matemáticas KaTeX integradas**: Fórmulas en línea y en bloque, matrices, sistemas de ecuaciones; compatible con `$…$` / `$$…$$` y los delimitadores LaTeX `\(…\)` / `\[…\]`. Escribe `\` para ver 983 autocompletados de comandos, con fracciones, raíces y letras griegas primero y Tab para saltar entre marcadores.
 - 📊 **Diagramas Mermaid nativos**: Diagramas de flujo, diagramas de secuencia, gráficos de estado y Gantt generados a partir de bloques de texto, con motor de diseño automático ELK.
-- 🗂️ **Gestión de carpetas y proyectos**: Abre cualquier directorio con `Archivo → Abrir carpeta`; navega por el árbol de archivos con monitoreo automático de cambios en disco.
+- 🗂️ **Gestión de carpetas y proyectos**: Abre cualquier directorio con `Archivo → Abrir carpeta`; navega por el árbol de archivos con monitoreo automático de cambios en disco. Los archivos de imagen y `.md` del árbol pueden arrastrarse directamente al editor para insertar una referencia de imagen o un enlace entre documentos en el punto exacto.
 - 🖼️ **Gestión avanzada de imágenes**: Pega imágenes directamente desde el portapapeles con deduplicación por hash MD5 y selector de almacenamiento (carpeta `assets/` o Base64 incrustado).
-- 📑 **Edición multipestaña y restauración de sesión**: Múltiples pestañas con arrastrar para reordenar, renombrar con clic derecho, advertencia de cambios sin guardar y restauración completa al reiniciar.
+- 📑 **Edición multipestaña y restauración de sesión**: Múltiples pestañas con arrastrar para reordenar, renombrar con clic derecho, advertencia de cambios sin guardar (con una insignia destacada de «Sin guardar» en la barra superior) y restauración completa al reiniciar; la aplicación vuelve a abrirse en la última vista usada y el botón de cambio de vista muestra siempre el modo actual.
 - 🗔 **Multiventana**: Arrastra una pestaña fuera de la ventana para separarla en un editor independiente, o usa el clic derecho «Abrir en nueva ventana / Mover a nueva ventana» (Ctrl+arrastrar para mover); el cierre y la salida se coordinan entre ventanas y la sesión se restaura con normalidad.
 - 🎨 **Personalización completa**: Modos claro y oscuro, 5 esquemas de color elegantes (Predeterminado, Atardecer, Bosque, Nord, Crepúsculo), fuentes personalizadas y ajuste fino de márgenes y tamaños.
 - ⌨️ **Atajos de teclado personalizables**: Esquemas integrados listos para usar (Predeterminado, VSCode, Typora, Sublime Text) o configuración personalizada tecla por tecla.

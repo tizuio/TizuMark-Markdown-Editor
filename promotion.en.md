@@ -103,7 +103,7 @@ The file list comes from a single native traversal of the workspace on the Rust 
 
 **Horizontal / vertical split** — if you prefer the classic way, double-click the divider in source mode to flip the split from side-by-side to top-bottom; both the direction and the ratio are remembered. Either pane can collapse into an edge-docked semicircle handle — as clean or as focused as you like.
 
-**Smart view switching by file type** — Markdown auto-splits into preview + edit; images open as read-only preview; plain text and code go straight into pure edit mode (no preview pane). Every file type gets the most fitting way to open.
+**Smart view switching by file type** — Markdown auto-splits into preview + edit; images open as read-only preview; plain text and code go straight into pure edit mode (no preview pane). Every file type gets the most fitting way to open. Whatever view you close the app in is restored on the next launch; the top-bar switch button always shows the current mode (Read / Source / Live Preview). And when a file has unsaved changes, a prominent red "Unsaved" badge appears next to the file name.
 
 **Multiple tabs** — a dozen files open without feeling cramped; tabs scroll horizontally when there are too many and can be reordered by dragging or renamed via right-click (renaming a saved file also renames it on disk).
 
@@ -212,7 +212,7 @@ Shortcuts like Ctrl+B for bold, Ctrl+S to save, and Ctrl+\ to toggle views can a
 
 Beyond single files, you can open a whole folder via `File → Open Folder` and browse it in the sidebar file tree, opening files on click. Changes made by external programs refresh automatically; if the file watcher ever drops, reconnect with one click.
 
-The file tree's right-click menu covers full file operations: new, cut, copy, paste, rename, delete — and reveal-in-file-manager in one click. Files and folders can be drag-dropped to move them; the title bar has a one-click "Up One Level"; clicking the "Files" title switches workspace. Creating a file with an existing name auto-renames it instead of overwriting, and each folder remembers its own tabs and sidebar state. Tab context menus offer rename, close-others/all, copy path, and reveal in folder.
+The file tree's right-click menu covers full file operations: new, cut, copy, paste, rename, delete — and reveal-in-file-manager in one click. Files and folders can be drag-dropped to move them; the title bar has a one-click "Up One Level"; clicking the "Files" title switches workspace. Creating a file with an existing name auto-renames it instead of overwriting, and each folder remembers its own tabs and sidebar state. Tab context menus offer rename, close-others/all, copy path, and reveal in folder. Even better: drag an image or md file from the tree straight **into the editor** — images insert a reference `![name](relative-path)` at the drop point, md files insert a cross-document link — no more typing relative paths by hand.
 
 ![Folder workspace + sidebar file tree](screenshots/15-workspace.png)
 

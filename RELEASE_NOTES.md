@@ -1,46 +1,38 @@
 ## ⬇️ 下载
 
-> **🏆 推荐大多数用户选择：** [⬇ TizuMark_1.2.9_x64-setup.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64-setup.exe)
+> **🏆 推荐大多数用户选择：** [⬇ TizuMark_1.3.0_x64-setup.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.3.0/TizuMark_1.3.0_x64-setup.exe)
 >
-> **🛠 企业/批量部署：** [⬇ TizuMark_1.2.9_x64_en-US.msi](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64_en-US.msi)
+> **🛠 企业/批量部署：** [⬇ TizuMark_1.3.0_x64_en-US.msi](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.3.0/TizuMark_1.3.0_x64_en-US.msi)
 >
-> **📦 绿色版（免安装）：** [⬇ TizuMark_1.2.9_x64.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64.exe)
+> **📦 绿色版（免安装）：** [⬇ TizuMark_1.3.0_x64.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.3.0/TizuMark_1.3.0_x64.exe)
 
 ### 三种安装包说明
 
 | 安装包 | 适用人群 | 特点 |
 |--------|---------|------|
 | ⭐ **NSIS 安装包 (.exe)** — **推荐** | 绝大多数 Windows 用户 | 传统的 setup 向导安装，支持自定义安装路径、创建桌面快捷方式、自动注册文件关联。双击即装，即装即用。 |
-| **MSI 安装包 (.msi)** | 企业 IT 管理员、需要批量部署的用户 | 标准的 Windows Installer 格式，支持组策略推送、静默安装（msiexec /i TizuMark_1.2.9_x64_en-US.msi /qn）、适合企业环境集中管理。 |
+| **MSI 安装包 (.msi)** | 企业 IT 管理员、需要批量部署的用户 | 标准的 Windows Installer 格式，支持组策略推送、静默安装（msiexec /i TizuMark_1.3.0_x64_en-US.msi /qn）、适合企业环境集中管理。 |
 | **绿色版 (.exe)** | 追求便携的用户 | 单文件免安装，解压即用，适合 U 盘携带、临时使用，不写注册表。 |
 
 ---
 
-## ✨ v1.2.9 更新内容
+## ✨ v1.3.0 更新内容
 
 ### 新增
 
-- 标签页列表面板：点标签栏列表按钮或 Ctrl+Shift+B 打开，按文件名/目录模糊搜索、↑↓+Enter 键盘切换，行内 × 直接关闭，悬停显示完整路径
-- 选中内容字数统计：编辑器与预览区选中文本时，状态栏显示「选中字数」，多选显示处数
-- 插入链接对话框新增协议下拉框（http / https 自绘下拉）
-- 正文边距可自定义（并入最大宽度设置，窗口过窄自动收敛）
+- 文件目录拖拽插入：按住图片或 md 文件拖到编辑器，源码模式按落点精确插入图片引用 ![名](相对路径)，md 文件插入跨文档跳转链接 [名](相对路径)；实时预览模式插入到当前光标处；悬停有 copy 光标与描边落点提示，直接引用原位置不复制文件
+- 记住上次视图：关闭软件时是什么视图（阅读/源码/实时预览），下次打开直接还原，无需每次重新切换
+- 顶栏未保存徽章：文件有未保存修改时，顶部文件名旁显示醒目红色「未保存」标识（轻微脉冲提醒），与标签页 * 同语义，保存后消失
+- 视图切换按钮显示当前模式名：按钮文字跟随当前视图（阅读/源码/实时预览）三语同步，一眼可见所在模式
 
 ### 改进
 
-- 标签页拖拽全面重构：拖动跟手不抖、落点虚线框指示、松手丝滑落位；拖出标签栏松手即开新窗（Chrome 同款，默认复制、Ctrl+拖拽移动）
-- 暗色模式启动首帧防闪，不再白屏闪烁
-- 导出过程中 loading 顶栏保持可用
+- GitHub CI 拉全历史与 tags，消除发布提交单独推送时测试误报
 
 ### 修复
 
-- 跨文档链接「文件.md#锚点」不再把锚点拼进文件名：中文等非 ASCII 文件名可正常打开，并自动定位到对应标题
-- 中文输入法首次敲空格无法上屏（组合输入期跳过重置）
-- 窗口移动/缩放后输入法候选框错位（按编辑器位置重新锚定）
-- 反复切换视图后定位跳变：折叠预览栏按阅读锚点还原位置
-- 窗口重载后阅读位置保持，实时预览遮罩失效修复
-- 行内公式中的「|」不再误判为表格列分隔符
-- KaTeX 补全无占位符可跳时 Tab 不再全局失效
-- PDF 导出后代码块字体变化（导出时重注入字体）
+- 大文档虚拟预览下，点击目录/文内锚点/跨文档「文件.md#锚点」时目标标题不在当前预览窗口会静默失败，现自动重定位预览窗口并滚动到目标（PR #126 by BalderSKY，fixes #124）
+- 打开软件时视图切换下拉框默认展开，恢复为默认收起
 
 > 使用中遇到问题欢迎加 QQ 群：1035294939
 
@@ -48,46 +40,38 @@
 
 ## ⬇️ Download
 
-> **🏆 Recommended for most users:** [⬇ TizuMark_1.2.9_x64-setup.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64-setup.exe)
+> **🏆 Recommended for most users:** [⬇ TizuMark_1.3.0_x64-setup.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.3.0/TizuMark_1.3.0_x64-setup.exe)
 >
-> **🛠 Enterprise/bulk deployment:** [⬇ TizuMark_1.2.9_x64_en-US.msi](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64_en-US.msi)
+> **🛠 Enterprise/bulk deployment:** [⬇ TizuMark_1.3.0_x64_en-US.msi](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.3.0/TizuMark_1.3.0_x64_en-US.msi)
 >
-> **📦 Portable (no install):** [⬇ TizuMark_1.2.9_x64.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64.exe)
+> **📦 Portable (no install):** [⬇ TizuMark_1.3.0_x64.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.3.0/TizuMark_1.3.0_x64.exe)
 
 ### Package Comparison
 
 | Package | Audience | Notes |
 |---------|---------|------|
 | ⭐ **NSIS installer (.exe)** — **Recommended** | Most Windows users | Traditional setup wizard: custom install path, desktop shortcut, file association. |
-| **MSI installer (.msi)** | Enterprise IT admins | Standard Windows Installer: group policy deployment, silent install (`msiexec /i TizuMark_1.2.9_x64_en-US.msi /qn`). |
+| **MSI installer (.msi)** | Enterprise IT admins | Standard Windows Installer: group policy deployment, silent install (`msiexec /i TizuMark_1.3.0_x64_en-US.msi /qn`). |
 | **Portable (.exe)** | Portable-use lovers | Single file, no installation, no registry writes. |
 
 ---
 
-## ✨ v1.2.9 Changelog
+## ✨ v1.3.0 Changelog
 
 ### Added
 
-- Tab list panel: click the list button on the tab bar or press Ctrl+Shift+B to fuzzy-search open tabs by name/folder, switch with ↑↓+Enter, close inline with ×, hover for the full path.
-- Selection word count: selecting text in the editor or preview now shows "selected characters" in the status bar, including per-cursor counts for multi-selection.
-- Insert-link dialog gains a scheme dropdown (http / https custom dropdown).
-- Custom body padding setting (merged into max-width; auto-converges when the window is too narrow).
+- Drag-and-drop insert from the file tree: drag an image or markdown file from the sidebar onto the editor — in source mode the reference `![name](relative-path)` is inserted exactly at the drop point, and md files insert a cross-document link `[name](relative-path)`; in live preview it goes to the current cursor. Hover shows a copy cursor and an accent outline; files are referenced in place, never copied.
+- Remember last view: whatever view (read / source / live preview) you close the app in is restored on the next launch.
+- Top-bar unsaved badge: when a file has unsaved changes, a prominent red "Unsaved" badge (gentle pulse) appears next to the file name — same meaning as the tab's `*`, and it disappears on save.
+- View-switch button shows the current mode: the button label follows the active view (Read / Source / Live Preview) in all three languages, so the current mode is visible at a glance.
 
 ### Improved
 
-- Tab dragging rebuilt: the dragged tab follows the cursor smoothly without jitter, a dashed placeholder marks the drop slot, and it settles smoothly on release. Dragging a tab out of the tab bar and dropping opens it in a new window (Chrome-style; copies by default, Ctrl+drag moves).
-- No more white flash on first frame in dark mode.
-- The loading top bar stays usable while exporting.
+- GitHub CI now fetches full history and tags, eliminating false test failures when a release-only commit is pushed alone.
 
 ### Fixed
 
-- Cross-document links like "file.md#anchor" no longer glue the anchor into the file name: non-ASCII file names open correctly and jump to the matching heading.
-- Chinese IME: the first space after composing no longer fails to commit.
-- IME candidate window is re-anchored after the window is moved or resized.
-- Switching views repeatedly no longer loses position: the collapsed preview pane restores by reading anchor.
-- Reload keeps your reading position, and WYSIWYG overlay failures are fixed.
-- A "|" inside inline math is no longer mistaken for a table column separator.
-- KaTeX completion: Tab no longer breaks globally when there is no placeholder to jump to.
-- PDF export no longer changes code-block fonts (fonts are re-injected on export).
+- In large-document virtualized preview, clicking a TOC entry, in-document anchor, or cross-document "file.md#anchor" silently failed when the target heading was outside the current preview window; it now re-positions the preview window and scrolls to the target (PR #126 by BalderSKY, fixes #124).
+- The view-switch dropdown no longer starts expanded on launch; it is collapsed by default again.
 
 > Questions? Join QQ group: 1035294939
