@@ -143,6 +143,8 @@ npm run build
 | 绿色版（免安装） | `src-tauri/target/release/TizuMark_{version}_x64.exe`（postbuild 自动生成） |
 
 > **🚨 安装包体积红线（构建后必查，v1.3.0 教训）**：Gitee Release 附件有 **100MB 硬限制**，且应用内自动更新走的正是 Gitee 上的 setup.exe 下载链接。构建完成后必须核对三种产物体积：**NSIS 约 10MB、MSI 约 13MB、绿色版约 26MB**。若 NSIS/MSI 突然涨到数百 MB，通常是 `tauri.conf.json` 的 `bundle.windows.webviewInstallMode` 被改成 `offlineInstaller`（内嵌 ~290MB WebView2 离线运行时）——**该配置禁止使用**（installer 测试已有红线断言），必须保持默认 `downloadBootstrapper`。体积超标时发布必须停下，不允许带病上传。
+>
+> **三道防线（2026-12-23 起生效）**：① installer 测试断言禁止 `offlineInstaller`（改配置即挂测试）；② `scripts/release.js` / `scripts/github-release.js` 在**创建 Release 之前**对 4 个附件逐一做体积硬闸，任何附件 >100MB 直接中断发布并提示常见原因；③ `release.js` 上传带状态码校验 + 上传后核对附件清单。三层任意一层触发都表示产物异常，必须修复重新构建，禁止手工绕过。
 
 > **rendered bundle 说明**：`src/unified-renderer.js` 是渲染管的唯一真相源。任何对 Markdown 渲染逻辑、HTML 清理规则、sanitize schema 的修改，都必须修改此文件后执行 `npm run build:renderer` 重新打包。**切勿直接修改 `src/lib/unified-bundle.js`。** 详见 `scripts/build-renderer.mjs`。
 

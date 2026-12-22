@@ -93,8 +93,6 @@ async function verifyAssets(releaseId, expectedNames) {
 
 // === 主流程 ===
 (async () => {
-  const release = await apiRequest('POST', '', releaseBody);
-  console.log('Created release #' + release.id);
   // 附件路径基于脚本位置解析（历史：硬编码 D:/project/... 绝对路径，换机器即坏）
   const releaseDir = path.resolve(__dirname, '..', 'release');
   const files = [
@@ -103,6 +101,22 @@ async function verifyAssets(releaseId, expectedNames) {
     path.join(releaseDir, `TizuMark_${VERSION}_x64.exe`),
     path.join(releaseDir, 'update-windows-x86_64.json'),
   ];
+  // 🚨 体积硬闸（v1.3.0 教训）：Gitee 附件 100MB 硬限制，且应用内自动更新走
+  // Gitee 下载 setup.exe。任何附件超限都在创建 Release 前直接中断——绝不带病上传。
+  const MAX_GITEE_ASSET_MB = 100;
+  for (const f of files) {
+    if (!fs.existsSync(f)) { console.error('MISSING FILE: ' + f); process.exit(1); }
+    const mb = fs.statSync(f).size / 1024 / 1024;
+    if (mb > MAX_GITEE_ASSET_MB) {
+      console.error(`体积红线：${path.basename(f)} 为 ${mb.toFixed(1)}MB，超过 Gitee 附件 ${MAX_GITEE_ASSET_MB}MB 限制！`);
+      console.error('常见原因：tauri.conf.json 的 bundle.windows.webviewInstallMode 被改为 offlineInstaller（内嵌 ~290MB WebView2），');
+      console.error('或 bundle.resources 混入大文件。恢复默认 downloadBootstrapper / 清理资源后重新 npm run build。');
+      process.exit(1);
+    }
+    console.log(`体积检查通过: ${path.basename(f)} = ${mb.toFixed(1)}MB`);
+  }
+  const release = await apiRequest('POST', '', releaseBody);
+  console.log('Created release #' + release.id);
   for (const f of files) {
     if (!fs.existsSync(f)) { console.error('MISSING FILE: ' + f); continue; }
     await uploadFile(release.id, f);

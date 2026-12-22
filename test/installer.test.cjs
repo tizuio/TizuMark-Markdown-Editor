@@ -24,6 +24,19 @@ test('Windows installer keeps under gitee 100MB limit and retains file associati
   }
 });
 
+test('release scripts enforce gitee 100MB asset size gate before publishing (v1.3.0 lesson)', () => {
+  for (const script of ['scripts/release.js', 'scripts/github-release.js']) {
+    const src = read(script);
+    assert.ok(src.includes('MAX_GITEE_ASSET_MB = 100'), script + ' 必须含 100MB 体积硬闸常量');
+    // 守卫必须在创建 Release 之前执行（超限包不得先建出空 Release）
+    const gate = src.indexOf('MAX_GITEE_ASSET_MB = 100');
+    const createAt = script.includes('github-release.js')
+      ? src.indexOf('creating GitHub release')
+      : src.indexOf("apiRequest('POST', '', releaseBody)");
+    assert.ok(createAt > gate, script + ' 的体积硬闸必须在创建 Release 之前');
+  }
+});
+
 test('Rust navigation uses existing open crate, not the deprecated shell method', () => {
   const rust = read('src-tauri/src/lib.rs');
   assert.match(rust, /open::that_detached\(target\)/);

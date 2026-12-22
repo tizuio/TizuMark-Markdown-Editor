@@ -65,6 +65,8 @@ npm run build
 
 **🚨 体积红线（v1.3.0 教训，构建后必查）**：Gitee 附件硬限制 100MB，自动更新走 Gitee 下载 setup.exe。核对产物体积：NSIS ≈10MB、MSI ≈13MB、绿色版 ≈26MB。若 NSIS/MSI 达数百 MB，是 `tauri.conf.json` 的 `webviewInstallMode` 被改为 `offlineInstaller`（内嵌 ~290MB WebView2）——**禁止使用该配置**，保持默认；体积超标必须停下修复，不允许带病上传。
 
+**三道防线（2026-12-23 起生效）**：① installer 测试断言禁止 offlineInstaller；② `release.js` / `github-release.js` 创建 Release 前对附件逐一做 100MB 体积硬闸，超限直接中断；③ release.js 上传带状态码校验 + 附件清单核对。任何一层触发都表示产物异常，必须修复重建，禁止手工绕过。
+
 ## 步骤 3：复制到本地归档
 
 ```powershell

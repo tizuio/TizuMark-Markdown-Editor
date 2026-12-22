@@ -90,6 +90,21 @@ function uploadAsset(uploadUrl, filePath) {
 
 (async () => {
   const body = buildBody();
+  // 🚨 体积硬闸（v1.3.0 教训）：Gitee 附件 100MB 硬限制——Gitee 传不上的包
+  // 意味着应用内自动更新断链，GitHub 端同样拒绝上传，保持双端产物一致。
+  // 在创建 Release 之前拦截，避免超限包先建出空 Release。
+  const MAX_GITEE_ASSET_MB = 100;
+  for (const a of ASSETS) {
+    const fp = path.join(RELEASE_DIR, a);
+    if (!fs.existsSync(fp)) { console.error(`  ✗ 缺失附件: ${fp}`); process.exit(1); }
+    const mb = fs.statSync(fp).size / 1024 / 1024;
+    if (mb > MAX_GITEE_ASSET_MB) {
+      console.error(`  ✗ 体积红线：${a} 为 ${mb.toFixed(1)}MB，超过 Gitee 附件 ${MAX_GITEE_ASSET_MB}MB 限制！`);
+      console.error('    常见原因：tauri.conf.json 的 webviewInstallMode 被改为 offlineInstaller。修复后重新构建。');
+      process.exit(1);
+    }
+    console.log(`  体积检查通过: ${a} = ${mb.toFixed(1)}MB`);
+  }
   console.log(`=== creating GitHub release v${VERSION} ===`);
   const created = await apiPost(`/repos/${OWNER}/${REPO}/releases`, {
     tag_name: `v${VERSION}`,
