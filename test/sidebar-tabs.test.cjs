@@ -28,7 +28,7 @@ test('sidebar-tabs: 文件面板是「文件 / 已打开文档」双 tab，旧�
     assert.strictEqual(filesTab.getAttribute('role'), 'tab');
     assert.strictEqual(openedTab.getAttribute('role'), 'tab');
     assert.strictEqual(filesTab.textContent.trim(), '文件');
-    assert.strictEqual(openedTab.textContent.trim(), '已打开文档');
+    assert.strictEqual(openedTab.textContent.trim(), '已打开');
     assert.strictEqual(filesTab.getAttribute('aria-selected'), 'true', '默认选中文件 tab');
     assert.strictEqual(openedTab.getAttribute('aria-selected'), 'false');
     assert.ok(filesTab.classList.contains('active'), '文件 tab 应有 active 态');

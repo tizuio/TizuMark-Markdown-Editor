@@ -274,6 +274,22 @@ test('format: 链接对话框协议切换 http + 完整 URL 原样（防双前�
   } finally { cleanup(w); }
 });
 
+test('format: 格式工具栏常驻（无折叠按钮，旧设置 toolbarCollapsed 不再生效）', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    const toolbar = w.document.getElementById('format-toolbar');
+    assert.ok(toolbar, '应存在格式工具栏');
+    assert.strictEqual(w.document.getElementById('fmt-collapse'), null, '不应再有折叠/展开按钮');
+    assert.ok(!toolbar.classList.contains('collapsed'), '工具栏不应带 collapsed 类');
+    assert.ok(!('toolbarCollapsed' in ed.settings), '不应再有 toolbarCollapsed 设置项');
+
+    // 兼容旧会话残留的 toolbarCollapsed: true —— 重新初始化也应保持常驻
+    ed.settings.toolbarCollapsed = true;
+    ed.initFormatToolbar();
+    assert.ok(!toolbar.classList.contains('collapsed'), '旧 toolbarCollapsed=true 不应再折叠工具栏');
+  } finally { cleanup(w); }
+});
+
 test('format: 剪贴板完整 URL 拆协议进下拉，输入框只留域名/路径', async () => {
   const { w, ed } = await makeEditor();
   try {

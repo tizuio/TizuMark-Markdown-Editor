@@ -1376,18 +1376,7 @@ body {
   position: relative;
   overflow: visible;
   z-index: 50;
-  transition: height .2s, min-height .2s, background-color .2s, border-color .2s;
-}
-.format-toolbar.collapsed {
-  height: 0;
-  min-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  background: transparent;
-  border-bottom: 2px solid var(--border-color);
-}
-.format-toolbar.collapsed .fmt-content {
-  display: none;
+  transition: background-color .2s, border-color .2s;
 }
 .fmt-content {
   display: flex;
@@ -1483,38 +1472,6 @@ body {
 .fmt-dropdown .dropdown-item {
   white-space: nowrap;
 }
-.fmt-collapse-toggle {
-  margin-left: auto;
-  padding: 0 6px;
-  gap: 4px;
-}
-.fmt-collapse-toggle .icon {
-  transition: transform .2s;
-}
-.format-toolbar:not(.collapsed) .fmt-chevron {
-  transform: rotate(180deg);
-}
-.fmt-toggle-label {
-  display: none;
-}
-.format-toolbar.collapsed .fmt-collapse-toggle {
-  position: absolute;
-  right: 8px;
-  top: 2px;
-  height: 22px;
-  min-height: 22px;
-  max-height: 22px;
-  margin-left: 0;
-  padding: 0 8px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 5px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .12);
-}
-.format-toolbar.collapsed .fmt-toggle-label {
-  display: inline;
-}
-
 .tab-bar {
   display: flex;
   gap: 2px;
@@ -9032,24 +8989,29 @@ body li.CodeMirror-hint-active { background: var(--accent-color, #08f); color: #
 .document-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .document-actions-divider { height: 14px; border-left: 1px solid var(--border-color); margin: 0 3px; }
 .document-actions .fmt-btn:disabled { opacity: .38; cursor: default; }
-.format-toolbar:not(.collapsed) .fmt-collapse-toggle { margin-left: 0; }
-.format-toolbar.collapsed .document-actions { display: none; }
 .fmt-content { min-width: 0; }
 .statusbar { gap: 10px; padding: 2px 8px; flex-shrink: 0; min-height: 28px; }
 .statusbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
 #status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .statusbar-right { flex-shrink: 0; white-space: nowrap; gap: 10px; }
 .files-panel-header { gap: 3px; }
-.sidebar-tabs { display: flex; align-items: stretch; flex: 1 1 auto; min-width: 0; gap: 3px; }
-/* tab 宽度按内容自适应、不随右侧按钮增减而伸缩——切 tab 时头部保持稳定 */
+.sidebar-tabs {
+  display: flex; align-items: stretch; flex: 1 1 auto; min-width: 0; gap: 3px;
+  /* 侧栏最小宽度由 TMConst.SIDEBAR_MIN_WIDTH 钳制；此处裁剪/滚动仅作超大 UI 字号兜底，
+     绝不溢出压到右侧操作按钮 */
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
+.sidebar-tabs::-webkit-scrollbar { display: none; }
+/* tab 宽度按内容自适应、可收缩省略——切 tab 时头部保持稳定 */
 .sidebar-tab {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
-  gap: 4px; flex: 0 0 auto; min-width: 0; padding: 5px 10px 6px;
+  gap: 4px; flex: 0 1 auto; min-width: 0; padding: 5px 10px 6px;
   border: 0; border-radius: 5px; background: transparent;
   color: var(--text-secondary); font-size: calc(var(--ui-font-size) * 0.8462);
   font-weight: 500; white-space: nowrap; cursor: pointer;
   transition: background-color .15s ease, color .15s ease;
 }
+.sidebar-tab .sidebar-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-tab .panel-title-icon { width: 13px; height: 13px; flex: 0 0 auto; opacity: .8; }
 .sidebar-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
 .sidebar-tab.active { color: var(--text-primary); font-weight: 600; background: var(--bg-hover); }

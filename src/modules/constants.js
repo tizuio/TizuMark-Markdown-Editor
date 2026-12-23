@@ -18,6 +18,11 @@
   const PREVIEW_WINDOW_LINES = 1200;  // 窗口源码行数上限
   const PREVIEW_WINDOW_LEAD = 200;    // 焦点行前预留行数（让焦点不至于贴顶）
 
+  // 侧栏最小宽度：完整容纳「文件 / 已打开」两个 tab 与其右侧全部操作图标
+  // （选择工作区文件夹 / 定位当前文档 / 展开折叠目录 / 折叠面板），含西语最长文案余量。
+  // 拖拽钳制与会话设置恢复共用的唯一口径；CSS min-width 由 layout.applySidebarState 同步写入。
+  const SIDEBAR_MIN_WIDTH = 230;
+
   // 块引用行口径（共享收口，2026-10-25）：行首（可带前导空白）为 `>` 的行。
   // 消费方：wysiwyg.js RE.quote（引用块切块 / 回车续行 / 活动行判定）与
   // format.js insertLinePrefix（光标行已是引用行时「插入引用」原位嵌套一级，
@@ -167,6 +172,7 @@
     HEAD_RENDER_CHAR_CAP,
     PREVIEW_WINDOW_LINES,
     PREVIEW_WINDOW_LEAD,
+    SIDEBAR_MIN_WIDTH,
     BLOCKQUOTE_LINE_RE,
     SLASH_FONT_ACTIONS,
     SLASH_FRONT_ACTIONS,

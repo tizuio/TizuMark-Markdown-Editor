@@ -230,14 +230,15 @@
         setTitle('sidebar-float-btn', t('toggleSidebar'));
         setTitle('btn-reload', t('reloadFile'));
         setTitle('btn-theme', t('toggleTheme'));
-        setTitle('fmt-collapse', t('collapseExpandToolbar'));
         setTitle('outline-close', t('close'));
         setTitle('folder-close', t('closeFolder'));
         setTitle('folder-up', t('folderUp'));
-        setTitle('btn-sidebar-open-folder', t('openWorkspaceFolderTitle'));
+        this._refreshSidebarFolderButtonTitle?.();
         setTitle('folder-path', t('openContainingFolder'));
         const openedTab = document.getElementById('opened-documents-tab');
-        if (openedTab) { openedTab.textContent = t('openedDocsTab'); openedTab.title = t('openedDocsTab'); }
+        const openedTabLabel = openedTab && openedTab.querySelector('.sidebar-tab-label');
+        if (openedTabLabel) openedTabLabel.textContent = t('openedDocsTab');
+        if (openedTab) openedTab.title = t('openedDocsTab');
         const openedSearch = document.getElementById('opened-documents-search');
         if (openedSearch) { openedSearch.placeholder = t('openedDocsSearch'); openedSearch.setAttribute('aria-label', t('openedDocsSearch')); }
         for (const [id, key] of [['btn-document-undo','documentUndo'], ['btn-document-redo','documentRedo'], ['btn-document-prev','documentPrev'], ['btn-document-next','documentNext']]) {
@@ -481,12 +482,6 @@
             if (lbl) lbl.textContent = t(key);
           }
         });
-  
-        // 折叠切换按钮文案随展开/收起状态变化
-        const fmtLabel = document.querySelector('#fmt-collapse .fmt-toggle-label');
-        if (fmtLabel) {
-          fmtLabel.textContent = this.settings.toolbarCollapsed ? t('expandToolbar') : t('collapseToolbar');
-        }
   
         // ====== CONTEXT MENUS ======
         // Submenu triggers

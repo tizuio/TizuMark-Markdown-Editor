@@ -37,7 +37,7 @@ test('settings: defaultSettings 返回完整默认配置', async () => {
     assert.strictEqual(d.softBreaks, true);
     assert.strictEqual(d.showTrayIcon, true);
     assert.strictEqual(d.closeAction, 'ask');
-    assert.strictEqual(d.toolbarCollapsed, false);
+    assert.ok(!('toolbarCollapsed' in d), '工具栏常驻，不再有折叠设置项');
     assert.strictEqual(d.sidebarHidden, false);
     assert.ok(Array.isArray(d.customFonts), 'customFonts 应为数组');
     assert.strictEqual(d.customFonts.length, 0, 'customFonts 应为空');

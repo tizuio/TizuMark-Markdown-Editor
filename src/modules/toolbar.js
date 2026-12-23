@@ -6,10 +6,9 @@
 
   const mixin = {
       initFormatToolbar() {
-        // 格式工具栏：直接按钮 + 复合下拉（悬停展开），折叠状态持久化
+        // 格式工具栏：直接按钮 + 复合下拉（悬停展开），工具栏常驻显示
         const fmtToolbar = document.getElementById('format-toolbar');
         if (fmtToolbar) {
-          fmtToolbar.classList.toggle('collapsed', !!this.settings.toolbarCollapsed);
           fmtToolbar.querySelectorAll('[data-action]').forEach(item => {
             item.addEventListener('click', (e) => {
               e.stopPropagation();
@@ -26,17 +25,6 @@
               if (m) m.classList.remove('force-hide');
             });
           });
-          const fmtCollapse = document.getElementById('fmt-collapse');
-          if (fmtCollapse) {
-            fmtCollapse.addEventListener('click', (e) => {
-              e.stopPropagation();
-              this.settings.toolbarCollapsed = !this.settings.toolbarCollapsed;
-              fmtToolbar.classList.toggle('collapsed', this.settings.toolbarCollapsed);
-              const lbl = fmtCollapse.querySelector('.fmt-toggle-label');
-              if (lbl) lbl.textContent = this.settings.toolbarCollapsed ? this.t('expandToolbar') : this.t('collapseToolbar');
-              this.saveSettings();
-            });
-          }
         }
       },
       // Keep all document navigation controls backed by the same tabs array.
@@ -183,6 +171,18 @@
           this.renderOpenedDocuments(true);
           document.getElementById('opened-documents-search').focus();
         }
+        this._refreshSidebarFolderButtonTitle?.();
+      },
+      // 侧栏文件夹按钮的 tooltip 随当前 tab 语义切换（工作区选择 / 打开当前文档所在目录），
+      // 语言切换时由 i18n.applyLanguage 复用同一方法刷新。
+      _refreshSidebarFolderButtonTitle() {
+        const btn = document.getElementById('btn-sidebar-open-folder');
+        if (!btn) return;
+        const panel = document.getElementById('folder-content');
+        const isOpenedDocs = !!(panel && panel.classList.contains('show-opened-documents'));
+        const title = isOpenedDocs ? this.t('openContainingFolder') : this.t('openWorkspaceFolderTitle');
+        btn.title = title;
+        btn.setAttribute('aria-label', title);
       },
       renderOpenedDocuments(force = false) {
         const list = document.getElementById('opened-documents-list');

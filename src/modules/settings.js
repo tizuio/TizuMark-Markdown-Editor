@@ -43,7 +43,6 @@
          skippedUpdateVersion: '',
          clearTabsOnQuit: false, // 退出应用时不保存标签会话，下次打开总是空白
           showAllFiles: false, // 文件树过滤：默认只列受支持格式（markdown/image/text），true 时显示目录内全部文件
-          toolbarCollapsed: false,
           sidebarHidden: false,
           // 文件面板高度占比（0~1），分屏改造后用于还原上下比例
           filesPanelRatio: 0.5,

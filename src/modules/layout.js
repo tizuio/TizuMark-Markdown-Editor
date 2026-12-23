@@ -59,11 +59,15 @@
         },
         applySidebarState() {
           const sidebar = document.getElementById('outline-sidebar');
+          const minWidth = window.TMConst.SIDEBAR_MIN_WIDTH;
           if (this.settings.sidebarHidden) {
             sidebar.style.width = '';
+            sidebar.style.minWidth = '';
             sidebar.classList.add('hidden');
           } else {
-            sidebar.style.width = (this.settings.outlineWidth ?? 240) + 'px';
+            // 旧会话可能保存过低于下限的宽度（或用户改小 UI 语言/字号），恢复时一并钳制
+            sidebar.style.width = Math.max(minWidth, this.settings.outlineWidth ?? 240) + 'px';
+            sidebar.style.minWidth = minWidth + 'px';
             sidebar.classList.remove('hidden');
           }
           this.updateSidebarChecks();
@@ -93,8 +97,14 @@
         const folderPathEl = document.getElementById('folder-path');
         if (filesHeader) {
           filesHeader.addEventListener('click', async () => {
-            this.showOpenedDocuments?.(false);
-            await this.openFolder();
+            // 「已打开」层级点文件夹图标 = 打开当前文档所在目录（不跳回「文件」tab、
+            // 不弹工作区文件夹选择器）；「文件」层级仍是选择/切换工作区文件夹。
+            const panel = document.getElementById('folder-content');
+            if (panel && panel.classList.contains('show-opened-documents')) {
+              await this.openTabContainingFolder(this.activeTabIndex);
+            } else {
+              await this.openFolder();
+            }
           });
         }
         // 目录路径点击 = 在系统文件管理器中打开当前工作区文件夹
@@ -165,7 +175,7 @@
           if (!isResizing) return;
           const delta = e.clientX - startX;
           let newWidth = startWidth + delta;
-          newWidth = Math.max(80, Math.min(500, newWidth));
+          newWidth = Math.max(window.TMConst.SIDEBAR_MIN_WIDTH, Math.min(500, newWidth));
           sidebar.style.width = newWidth + 'px';
           this.cm.refresh();
           this.updateSideButtons();
@@ -175,7 +185,7 @@
           if (!isResizing) return;
           isResizing = false;
           document.body.classList.remove('is-resizing');
-          this.settings.outlineWidth = sidebar.offsetWidth;
+          this.settings.outlineWidth = Math.max(window.TMConst.SIDEBAR_MIN_WIDTH, sidebar.offsetWidth);
           this.saveSettings();
         });
       },
