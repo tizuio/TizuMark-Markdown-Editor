@@ -339,6 +339,18 @@
               <div class="dropdown-item" data-action="insert-task"><span>任务列表</span></div>
             </div>
           </div>
+          <div class="fmt-dropdown" id="fmt-table-dropdown">
+            <button class="fmt-btn fmt-dropdown-trigger" title="表格操作" data-i18n="tableOps"><span class="lbl">表格</span> <svg class="dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <div class="dropdown-menu fmt-menu">
+              <div class="dropdown-item table-op-item" data-action="table-insert-row-above"><span>在上方插入行</span><span class="shortcut"></span></div>
+              <div class="dropdown-item table-op-item" data-action="table-insert-row-below"><span>在下方插入行</span><span class="shortcut"></span></div>
+              <div class="dropdown-item table-op-item" data-action="table-delete-row"><span>删除当前行</span><span class="shortcut"></span></div>
+              <div class="dropdown-separator"></div>
+              <div class="dropdown-item table-op-item" data-action="table-insert-col-left"><span>在左侧插入列</span><span class="shortcut"></span></div>
+              <div class="dropdown-item table-op-item" data-action="table-insert-col-right"><span>在右侧插入列</span><span class="shortcut"></span></div>
+              <div class="dropdown-item table-op-item" data-action="table-delete-col"><span>删除当前列</span><span class="shortcut"></span></div>
+            </div>
+          </div>
           <div class="fmt-dropdown">
             <button class="fmt-btn fmt-dropdown-trigger" title="标题" data-i18n="heading"><span class="lbl">标题</span> <svg class="dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
             <div class="dropdown-menu fmt-menu">
@@ -1439,6 +1451,9 @@
     <div class="context-menu-item context-submenu-trigger" data-submenu="ctx-structure">
       <span>结构插入</span><svg class="submenu-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
     </div>
+    <div class="context-menu-item context-submenu-trigger" data-submenu="ctx-table" id="ctx-table-trigger">
+      <span>表格操作</span><svg class="submenu-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+    </div>
     <div class="context-menu-item context-submenu-trigger" data-submenu="ctx-text-format">
       <span>文本格式</span><svg class="submenu-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
     </div>
@@ -1467,6 +1482,17 @@
     <div class="context-menu-separator"></div>
     <div class="context-menu-item" data-action="insert-hr"><span>水平线</span><span class="shortcut"></span></div>
     <div class="context-menu-item" data-action="insert-toc"><span>目录 [TOC]</span></div>
+  </div>
+
+  <!-- 表格操作子菜单（光标在表格内时启用） -->
+  <div id="ctx-table" class="context-menu submenu hidden">
+    <div class="context-menu-item table-op-item" data-action="table-insert-row-above"><span>在上方插入行</span><span class="shortcut"></span></div>
+    <div class="context-menu-item table-op-item" data-action="table-insert-row-below"><span>在下方插入行</span><span class="shortcut"></span></div>
+    <div class="context-menu-item table-op-item" data-action="table-delete-row"><span>删除当前行</span><span class="shortcut"></span></div>
+    <div class="context-menu-separator"></div>
+    <div class="context-menu-item table-op-item" data-action="table-insert-col-left"><span>在左侧插入列</span><span class="shortcut"></span></div>
+    <div class="context-menu-item table-op-item" data-action="table-insert-col-right"><span>在右侧插入列</span><span class="shortcut"></span></div>
+    <div class="context-menu-item table-op-item" data-action="table-delete-col"><span>删除当前列</span><span class="shortcut"></span></div>
   </div>
 
   <!-- 标题子菜单 -->
@@ -1612,6 +1638,7 @@
 <script src="modules/preview-sync.js"></script>
 <script src="modules/notify.js"></script>
 <script src="modules/updater.js"></script>
+<script src="modules/table-ops.js"></script>
 <script src="modules/format.js"></script>
 <script src="modules/context-menu.js"></script>
 <script src="modules/slash.js"></script>

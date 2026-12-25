@@ -84,6 +84,7 @@
   
         document.querySelectorAll('.context-submenu-trigger').forEach(trigger => {
           const showSubmenu = () => {
+            if (trigger.classList.contains('disabled')) return;
             const parentMenu = trigger.closest('.context-menu');
             const submenuId = trigger.dataset.submenu;
             const submenu = document.getElementById(submenuId);
@@ -162,6 +163,7 @@
       showContextMenu(menuId, x, y) {
         const menu = document.getElementById(menuId);
         if (!menu) return;
+        if (this.updateTableOpMenuState) this.updateTableOpMenuState();
         menu.classList.remove('hidden');
         menu.style.left = x + 'px';
         menu.style.top = y + 'px';

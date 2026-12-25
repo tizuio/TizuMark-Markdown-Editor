@@ -5501,6 +5501,12 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
   opacity: 1;
   border-radius: 4px;
 }
+/* hover 显中性底色 chip（2026-12-25 用户反馈）；行/列删除已改走右键菜单，
+   悬停 × 按钮已移除（2026-12-26 用户要求）。 */
+.wysiwyg-table-wrap .wysiwyg-table-row-grip:hover,
+.wysiwyg-table-wrap .wysiwyg-table-col-grip:hover {
+  background: var(--bg-hover);
+}
 /* 拖动中被拖行/列：浅蓝高亮（2026-10-13 反馈 #1/#2 定稿语义：淡蓝背景 = 被拖行/列，
    蓝线 = 落点指示线 .wysiwyg-table-drop-line；列原来的「右缘蓝线」inset 阴影已移除——
    参考图只有一条落点蓝线，双蓝线会混淆）。选择器带 table 前缀抬特异性，

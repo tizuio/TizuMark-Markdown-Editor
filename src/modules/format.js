@@ -419,6 +419,166 @@
         // 首个 | 开启第 0 列，故列索引 = 其前的 | 数 - 1
         return Math.max(0, pipes - 1);
       },
+      // 表格行列增删统一入口（源码模式）：op = insertRowAbove / insertRowBelow / deleteRow /
+      // insertColLeft / insertColRight / deleteCol。复用 TMTableOps 纯函数，保留分隔行与对齐格式。
+      _tableOp(cm, op) {
+        if (!cm || typeof window === 'undefined' || !window.TMTableOps) return false;
+        const ops = window.TMTableOps;
+        const ROW_RE = /^\|.*\|\s*$/;
+        const pos = cm.getCursor();
+        const curLine = cm.getLine(pos.line);
+        if (!ROW_RE.test(curLine)) return false;
+        let start = pos.line, end = pos.line;
+        while (start - 1 >= 0 && ROW_RE.test(cm.getLine(start - 1))) start--;
+        while (end + 1 <= cm.lastLine() && ROW_RE.test(cm.getLine(end + 1))) end++;
+        const src = [];
+        for (let i = start; i <= end; i++) src.push(cm.getLine(i));
+        const text = src.join('\n');
+        const parsed = ops.parseTable(text);
+        if (!parsed) return false;
+        let rowIdx = 0;
+        if (pos.line > start) {
+          rowIdx = pos.line - start - (parsed.sepIdx >= 0 ? 1 : 0);
+          if (parsed.sepIdx >= 0 && pos.line === start + parsed.sepIdx) rowIdx = 1; // 光标在分隔行 → 以首个数据行为基准
+        }
+        const colIdx = Math.min(this._cursorColumnIndex(curLine, pos.ch), parsed.colCount - 1);
+        let targetLine = pos.line, targetCol = colIdx;
+        let newText = text;
+        switch (op) {
+          case 'insertRowAbove': {
+            if (rowIdx === 0) return false; // 不允许在表头上方插行
+            newText = ops.insertRow(text, rowIdx, 'above');
+            targetLine = start + rowIdx + (parsed.sepIdx >= 0 ? 1 : 0);
+            targetCol = 0;
+            break;
+          }
+          case 'insertRowBelow': {
+            newText = ops.insertRow(text, rowIdx, 'below');
+            targetLine = start + rowIdx + 1 + (parsed.sepIdx >= 0 ? 1 : 0);
+            targetCol = 0;
+            break;
+          }
+          case 'deleteRow': {
+            newText = ops.deleteRow(text, rowIdx);
+            targetLine = start + Math.min(rowIdx, parsed.dataRows.length - 1) + (parsed.sepIdx >= 0 ? 1 : 0);
+            targetCol = 0;
+            break;
+          }
+          case 'insertColLeft': {
+            newText = ops.insertColumn(text, colIdx, 'left');
+            break;
+          }
+          case 'insertColRight': {
+            newText = ops.insertColumn(text, colIdx, 'right');
+            targetCol = colIdx + 1;
+            break;
+          }
+          case 'deleteCol': {
+            newText = ops.deleteColumn(text, colIdx);
+            targetCol = Math.max(0, colIdx - 1);
+            break;
+          }
+          default: return false;
+        }
+        if (newText === text) return false;
+        const newLines = newText.split('\n');
+        targetLine = Math.max(start, Math.min(start + newLines.length - 1, targetLine));
+        cm.operation(() => {
+          cm.replaceRange(newText, { line: start, ch: 0 }, { line: end, ch: cm.getLine(end).length });
+          const lineText = newLines[targetLine - start] || '';
+          const cells = ops.splitCells(lineText);
+          targetCol = Math.max(0, Math.min(targetCol, cells.length - 1));
+          const starts = [];
+          for (let k = 0; k < lineText.length; k++) {
+            if (lineText[k] === '\\' && lineText[k + 1] === '|') { k++; continue; }
+            if (lineText[k] === '|') starts.push(k + 1);
+          }
+          const raw = starts[targetCol] != null ? starts[targetCol] : 0;
+          const ch = lineText[raw] === ' ' ? raw + 1 : raw;
+          cm.setCursor({ line: targetLine, ch: Math.min(ch, lineText.length) });
+        });
+        cm.focus();
+        return true;
+      },
+      _insertTableRowAbove(cm) { return this._tableOp(cm, 'insertRowAbove'); },
+      _deleteTableRow(cm) { return this._tableOp(cm, 'deleteRow'); },
+      _insertTableColumnLeft(cm) { return this._tableOp(cm, 'insertColLeft'); },
+      _deleteTableColumn(cm) { return this._tableOp(cm, 'deleteCol'); },
+      // 根据当前光标是否在表格内，同步工具栏/右键菜单「表格操作」条目的可用态
+      updateTableOpMenuState() {
+        if (typeof document === 'undefined' || typeof window === 'undefined' || !window.TMTableOps) return;
+        const ops = window.TMTableOps;
+        // 实时预览（WYSIWYG）：表格是遮罩渲染态，源码光标不在表内——按右键/悬停时
+        // 记录的 _wysiwygCtxTable 目标块判禁用态（2026-12-26 用户要求：行/列增删
+        // 改走右键菜单，× 按钮已移除）。
+        if (this.viewMode === 'wysiwyg') {
+          const ctx = this._wysiwygCtxTable;
+          let inTable = false, colCount = 0, dataRows = 0, rowIdx = -1;
+          if (ctx && ctx.maskNode && ctx.maskNode.isConnected && document.body.contains(ctx.maskNode)) {
+            const blockIdx = parseInt(ctx.maskNode.getAttribute('data-block-index'), 10);
+            const b = (this._wysiwygBlocks && isFinite(blockIdx)) ? this._wysiwygBlocks[blockIdx] : null;
+            const t = b ? ops.parseTable(this._wysiwygBlockSource(b)) : null;
+            if (t) {
+              inTable = true;
+              colCount = t.colCount;
+              dataRows = t.dataRows.length;
+              rowIdx = isFinite(ctx.rowIdx) ? ctx.rowIdx : -1;
+            }
+          }
+          const disabledW = {
+            'table-insert-row-above': !inTable || rowIdx === 0,
+            'table-insert-row-below': !inTable,
+            'table-delete-row': !inTable || dataRows <= 0 || rowIdx < 1,
+            'table-insert-col-left': !inTable,
+            'table-insert-col-right': !inTable,
+            'table-delete-col': !inTable || colCount <= 1,
+          };
+          document.querySelectorAll('.dropdown-item[data-action], .context-menu-item[data-action]').forEach(el => {
+            const a = el.getAttribute('data-action');
+            if (Object.prototype.hasOwnProperty.call(disabledW, a)) {
+              el.classList.toggle('disabled', disabledW[a]);
+            }
+          });
+          const triggerW = document.getElementById('ctx-table-trigger');
+          if (triggerW) triggerW.classList.toggle('disabled', !inTable);
+          return;
+        }
+        const cm = this.cm;
+        const pos = cm ? cm.getCursor() : null;
+        const cur = pos ? cm.getLine(pos.line) : '';
+        const inTable = !!(pos && ops.ROW_RE.test(cur));
+        let colCount = 0, dataRows = 0, rowIdx = -1;
+        if (inTable) {
+          let s = pos.line, e = pos.line;
+          while (s - 1 >= 0 && ops.ROW_RE.test(cm.getLine(s - 1))) s--;
+          while (e + 1 <= cm.lastLine() && ops.ROW_RE.test(cm.getLine(e + 1))) e++;
+          const lines = [];
+          for (let i = s; i <= e; i++) lines.push(cm.getLine(i));
+          const t = ops.parseTable(lines.join('\n'));
+          if (t) {
+            colCount = t.colCount;
+            dataRows = t.dataRows.length;
+            rowIdx = pos.line === s ? 0 : (pos.line - s - (t.sepIdx >= 0 ? 1 : 0));
+            if (t.sepIdx >= 0 && pos.line === s + t.sepIdx) rowIdx = 1;
+          }
+        }
+        const disabled = {
+          'table-insert-row-above': !inTable || rowIdx === 0,
+          'table-insert-row-below': !inTable,
+          'table-delete-row': !inTable || dataRows <= 0 || rowIdx < 1,
+          'table-insert-col-left': !inTable,
+          'table-insert-col-right': !inTable,
+          'table-delete-col': !inTable || colCount <= 1,
+        };
+        document.querySelectorAll('.dropdown-item[data-action], .context-menu-item[data-action]').forEach(el => {
+          const a = el.getAttribute('data-action');
+          if (Object.prototype.hasOwnProperty.call(disabled, a)) {
+            el.classList.toggle('disabled', disabled[a]);
+          }
+        });
+        const ctxTrigger = document.getElementById('ctx-table-trigger');
+        if (ctxTrigger) ctxTrigger.classList.toggle('disabled', !inTable);
+      },
       // 整理光标所在表格块：补齐/规范分隔行、统一单元格对齐与列数；可选在 blankAfterLine
       // 指定的原始数据行下方追加一条等列空白行。返回 { newRowLine }（追加行的绝对行号；未追加为 -1）。
       _normalizeTableBlock(cm, cursorLine, TABLE_ROW_RE, TABLE_SEPARATOR_RE, blankAfterLine) {

@@ -12,12 +12,17 @@
           fmtToolbar.querySelectorAll('[data-action]').forEach(item => {
             item.addEventListener('click', (e) => {
               e.stopPropagation();
+              if (item.classList.contains('disabled')) return;
               this.executeMenuAction(item.dataset.action);
               // 点击菜单项后关闭弹出菜单：强制隐藏，直到鼠标移出下拉区再恢复 hover 展开
               const menu = item.closest('.dropdown-menu');
               if (menu) menu.classList.add('force-hide');
             });
           });
+          const tblDropdown = document.getElementById('fmt-table-dropdown');
+          if (tblDropdown && this.updateTableOpMenuState) {
+            tblDropdown.addEventListener('mouseenter', () => this.updateTableOpMenuState());
+          }
           // 鼠标移出下拉区后清除强制隐藏，恢复 hover 展开能力
           fmtToolbar.querySelectorAll('.fmt-dropdown').forEach(dd => {
             dd.addEventListener('mouseleave', () => {

@@ -2130,11 +2130,17 @@ test('表格行/列操作（2026-10-13 用户要求）：hover 增行/增列 + �
   // JS：轨道元素创建（常驻命中区）+ 握点定位 + 拖拽入口分支
   assert.match(src, /rowTrackEl\.className = 'wysiwyg-table-row-handle'/, '缺行轨道元素创建（wrap 上常驻真实元素）');
   assert.match(src, /colTrackEl\.className = 'wysiwyg-table-col-pill'/, '缺列轨道元素创建（wrap 上常驻真实元素）');
-  assert.match(src, /rowGripEl\.style\.top = \(rr\.top - kr\.top \+ rr\.height \/ 2 - gh \/ 2\)/,
-    '行握点未随悬停行中线定位（按实测握点高 gh 居中；offsetParent = 行轨，须以行轨 rect 为基准）');
-  assert.match(src, /colGripEl\.style\.left = \(hr\.left - kr\.left \+ hr\.width \/ 2\)/,
-    '列握点未随悬停列中心定位（offsetParent = 列轨，须以列轨 rect 为基准）');
-  assert.match(src, /rowTrackEl\.getBoundingClientRect\(\)[\s\S]{0,260}rowGripEl\.style\.top/,
+  assert.match(src, /const gripT = Math\.min\(Math\.max\(rowC - gh \/ 2, rowT\), rowB - gh\);/,
+    '行握点须在行带内垂直居中且 clamp 在行带内（offsetParent = 行轨，须以行轨 rect 为基准）');
+  assert.match(src, /rowGripEl\.style\.top = gripT \+ 'px';/, '行握点定位须走 clamp 后的 gripT');
+  assert.match(src, /const gripL = colL \+ hr\.width \/ 2;/, '列握点未随悬停列中心定位（offsetParent = 列轨，须以列轨 rect 为基准）');
+  assert.match(src, /colGripEl\.style\.left = gripL \+ 'px';/, '列握点定位须走 gripL');
+  // 行/列删除改走右键菜单（2026-12-26 用户要求）：悬停 × 按钮已整体移除
+  assert.ok(!/wysiwyg-table-del-row/.test(src) && !/wysiwyg-table-del-col/.test(src),
+    '行/列 × 删除按钮应已移除（删除改走右键菜单）');
+  assert.match(src, /wrap\.addEventListener\('contextmenu'[\s\S]{0,900}_wysiwygCtxTable/,
+    '表 wrap 应监听 contextmenu 记录右键目标行/列（_wysiwygCtxTable）');
+  assert.match(src, /rowTrackEl\.getBoundingClientRect\(\)[\s\S]{0,600}rowGripEl\.style\.top/,
     '行握点定位未以行轨 rect 为基准（wrap 加上下留白后以 wrap rect 为基准会整体偏移上留白 24px）');
   const dsIdx = src.indexOf('_wysiwygTableDragStart(ev) {');
   assert.match(src.slice(dsIdx, dsIdx + 2500), /closest\('\.wysiwyg-table-row-handle'\)/, '拖拽入口未接行把手元素');

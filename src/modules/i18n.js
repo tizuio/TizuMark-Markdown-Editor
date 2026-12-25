@@ -427,6 +427,12 @@
         const insActionKeys = {
           'insert-code-block': 'codeBlock',
           'insert-table': 'table',
+          'table-insert-row-above': 'tableInsertRowAbove',
+          'table-insert-row-below': 'tableInsertRowBelow',
+          'table-delete-row': 'tableDeleteRow',
+          'table-insert-col-left': 'tableInsertColLeft',
+          'table-insert-col-right': 'tableInsertColRight',
+          'table-delete-col': 'tableDeleteCol',
           'insert-quote': 'quoteBlock',
           'insert-math-block': 'mathBlock',
           'insert-mermaid': 'mermaidChart',
@@ -459,6 +465,7 @@
         };
         document.querySelectorAll(
           '#format-toolbar .dropdown-item[data-action],' +
+          '#ctx-table .context-menu-item[data-action],' +
           // Also cover context menu submenus
           '#ctx-structure .context-menu-item[data-action],' +
           '#ctx-heading .context-menu-item[data-action],' +
@@ -487,6 +494,7 @@
         // Submenu triggers
         const ctxSubKeys = {
           'ctx-structure': 'structure',
+          'ctx-table': 'tableOps',
           'ctx-text-format': 'textFormat',
           'ctx-list': 'list',
           'ctx-link-media': 'linkMedia',

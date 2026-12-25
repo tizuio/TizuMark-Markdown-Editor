@@ -377,6 +377,44 @@ class MarkdownEditor {
 
       case 'insert-code-block': this.insertBlock('```javascript\n// code here\n```', 14); break;
       case 'insert-table': this.insertBlock('| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |', 2); break;
+      // 表格行列增删（源码 / 实时预览通用：WYSIWYG 格编辑中先提交再改源码块）
+      case 'table-insert-row-above':
+      case 'table-insert-row-below':
+      case 'table-delete-row':
+      case 'table-insert-col-left':
+      case 'table-insert-col-right':
+      case 'table-delete-col': {
+        // 实时预览（WYSIWYG）：表格是遮罩渲染态，源码光标不在表内——按右键/悬停时
+        // 记录的 _wysiwygCtxTable 目标块走 WYSIWYG 分支（纯函数重建整块回写）。
+        if (this.viewMode === 'wysiwyg') {
+          const ctx = this._wysiwygCtxTable;
+          const maskOk = ctx && ctx.maskNode && ctx.maskNode.isConnected &&
+            document.body.contains(ctx.maskNode);
+          if (!maskOk) break;
+          const opMap = {
+            'table-insert-row-above': 'insertRowAbove',
+            'table-insert-row-below': 'insertRowBelow',
+            'table-delete-row': 'deleteRow',
+            'table-insert-col-left': 'insertColLeft',
+            'table-insert-col-right': 'insertColRight',
+            'table-delete-col': 'deleteCol',
+          };
+          this._wysiwygTableOp(opMap[action], ctx);
+          this._wysiwygCtxTable = null;
+          break;
+        }
+        if (this._wysiwygCellEditing) this._wysiwygEndCellEdit(true, false);
+        const tableOps = {
+          'table-insert-row-above': () => this._insertTableRowAbove(this.cm),
+          'table-insert-row-below': () => this._addTableRow(this.cm),
+          'table-delete-row': () => this._deleteTableRow(this.cm),
+          'table-insert-col-left': () => this._insertTableColumnLeft(this.cm),
+          'table-insert-col-right': () => this._addTableColumn(this.cm),
+          'table-delete-col': () => this._deleteTableColumn(this.cm),
+        };
+        if (tableOps[action]) tableOps[action]();
+        break;
+      }
       case 'insert-quote': this.insertLinePrefix('> '); break;
       case 'insert-math-block': this.insertBlock('$$\nE = mc^2\n$$', 3); break;
       case 'insert-mermaid': this.insertBlock('```mermaid\ngraph TD\n    A[开始] --> B[结束]\n```', 11); break;

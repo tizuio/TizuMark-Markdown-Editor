@@ -62,10 +62,17 @@
           // Eclipse/VS Code 风格：在当前行下方/上方插入空行，光标移到新行行首，不截断当前行、不继承缩进
           insertLineBelow: { key: 'Ctrl+Enter', label: '在下方插入行' },
           insertLineAbove: { key: 'Ctrl+Shift+Enter', label: '在上方插入行' },
-          // 表格编辑增强（用户反馈）：Enter 已在表格内自动整理；加行/加列默认无键位，
-          // 可在「自定义快捷键」中绑定（避免占用 Ctrl+F 等高频键）。
-          addTableRow: { key: '', label: '表格插入行' },
-          addTableColumn: { key: '', label: '表格插入列' },
+          // 表格编辑增强：光标在表格内时可直接增删行/列（默认均有键位，菜单同入口）。
+          // R/C 助记行/列，Shift 表示删除；名称对应 editorMap 与菜单 data-action。
+          // 表格操作不设默认键（2026-12-25 用户反馈）：Ctrl+Alt+方向键撞 Intel 核显屏幕
+          // 旋转热键，Ctrl+Alt 在 Windows 等同 AltGr 且四键组合难记；入口走工具栏下拉 /
+          // 右键菜单，键位由用户在设置里自行录制（菜单提示随实际键位变化，为空不显示）。
+          addTableRow: { key: '', label: '表格下方插入行' },
+          addTableColumn: { key: '', label: '表格右侧插入列' },
+          insertTableRowAbove: { key: '', label: '表格上方插入行' },
+          deleteTableRow: { key: '', label: '表格删除当前行' },
+          insertTableColumnLeft: { key: '', label: '表格左侧插入列' },
+          deleteTableColumn: { key: '', label: '表格删除当前列' },
           // 源码模式区块折叠（标题章节 / 围栏与公式 / 长段落）：方括号键在全局派发里
           // 按 e.code 归一化（按 Shift 时方括号键的 e.key 会变成花括号，不归一化匹配不上）。
           // 注意：本方法体由 shortcut-*-registration 用「数花括号」的 extractMethod 单独
@@ -79,6 +86,7 @@
       getShortcutPresets() {
         // 每个方案仅列出“有键”的 actionId；缺失项在 applyShortcutScheme 中回落为空串。
         // 方案内部键位已保证互不重复；空值用省略表示。
+        // 表格操作各方案均不预置键位（2026-12-25 用户反馈：默认键与系统热键冲突，留空自设）。
         return {
           vscode: {
             newFile:'Ctrl+N', openFile:'Ctrl+O', saveFile:'Ctrl+S', saveAs:'Ctrl+Shift+S',
@@ -210,6 +218,17 @@
           // exportPDF 绑在 Ctrl+P（旧默认），将 exportPDF 迁到 Ctrl+Shift+P，避免二者冲突。
           if (merged.fileSearch && merged.fileSearch.key === 'Ctrl+P' && merged.exportPDF && merged.exportPDF.key === 'Ctrl+P') {
             merged.exportPDF = { ...merged.exportPDF, key: 'Ctrl+Shift+P' };
+          }
+          // 迁移：表格操作不再设默认键（2026-12-25 用户反馈：Ctrl+Alt+方向键撞 Intel 核显
+          // 屏幕旋转热键、Ctrl+Alt 同 AltGr）。旧默认值视为「未自定义」直接清空；
+          // 用户后来另录的键位不受影响。
+          const oldTableDefaults = {
+            addTableRow: 'Ctrl+Alt+R', addTableColumn: 'Ctrl+Alt+C',
+            insertTableRowAbove: 'Ctrl+Alt+Up', deleteTableRow: 'Ctrl+Alt+Shift+R',
+            insertTableColumnLeft: 'Ctrl+Alt+Left', deleteTableColumn: 'Ctrl+Alt+Shift+C',
+          };
+          for (const [aid, oldKey] of Object.entries(oldTableDefaults)) {
+            if (merged[aid] && merged[aid].key === oldKey) merged[aid] = { ...merged[aid], key: '' };
           }
           return merged;
         } catch {
@@ -362,6 +381,12 @@
           'insert-highlight': 'highlight',
           'insert-code-block': 'codeBlock',
           'insert-table': 'insertTable',
+          'table-insert-row-above': 'insertTableRowAbove',
+          'table-insert-row-below': 'addTableRow',
+          'table-delete-row': 'deleteTableRow',
+          'table-insert-col-left': 'insertTableColumnLeft',
+          'table-insert-col-right': 'addTableColumn',
+          'table-delete-col': 'deleteTableColumn',
           'insert-quote': 'blockquote',
           'insert-hr': 'insertHr',
           'insert-ul': 'insertUl',
@@ -424,7 +449,7 @@
           { key: 'search', ids: ['find', 'crossSearch', 'fileSearch'] },
           { key: 'tabView', ids: ['nextTab', 'prevTab', 'toggleView', 'toggleSidebar', 'toggleTheme', 'foldBlock', 'unfoldBlock', 'foldAll', 'unfoldAll'] },
           { key: 'format', ids: ['bold', 'italic', 'strikethrough', 'inlineCode', 'highlight', 'insertSuperscript', 'insertSubscript', 'moveLineUp', 'moveLineDown', 'insertLineBelow', 'insertLineAbove'] },
-          { key: 'insert', ids: ['insertLink', 'insertImage', 'insertTable', 'addTableRow', 'addTableColumn', 'insertUl', 'insertOl', 'insertTask', 'insertHr', 'codeBlock', 'blockquote', 'insertMathBlock', 'insertMermaid', 'insertFlowchart', 'insertToc'] },
+          { key: 'insert', ids: ['insertLink', 'insertImage', 'insertTable', 'addTableRow', 'addTableColumn', 'insertTableRowAbove', 'deleteTableRow', 'insertTableColumnLeft', 'deleteTableColumn', 'insertUl', 'insertOl', 'insertTask', 'insertHr', 'codeBlock', 'blockquote', 'insertMathBlock', 'insertMermaid', 'insertFlowchart', 'insertToc'] },
           { key: 'heading', ids: ['insertH1', 'insertH2', 'insertH3', 'insertH4', 'insertH5', 'insertH6'] },
           { key: 'callout', ids: ['insertCalloutNote', 'insertCalloutTip', 'insertCalloutWarning', 'insertCalloutCaution', 'insertCalloutImportant'] },
         ];
@@ -776,6 +801,10 @@
           // ReferenceError: cm is not defined（修复前表格插入行/列快捷键即此问题）。
           addTableRow: () => this._addTableRow(this.cm),
           addTableColumn: () => this._addTableColumn(this.cm),
+          insertTableRowAbove: () => this._insertTableRowAbove(this.cm),
+          deleteTableRow: () => this._deleteTableRow(this.cm),
+          insertTableColumnLeft: () => this._insertTableColumnLeft(this.cm),
+          deleteTableColumn: () => this._deleteTableColumn(this.cm),
           insertUl: () => this.insertLinePrefix('- '),
           insertOl: () => this.insertLinePrefix('1. ', true),
           insertTask: () => this.insertLinePrefix('- [ ] '),

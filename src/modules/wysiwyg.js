@@ -1016,6 +1016,10 @@
         // 拖拽半途表格变源码（2026-10-13 轨道常驻后 gutter 按下的目标是轨道 span，
         // 非单元格，单元格分支的守卫罩不住它）。
         if (self._wysiwygTableDrag) { ev.preventDefault(); return; }
+        // 右键（button=2）不进任何交互分支（格编辑会重建遮罩 DOM，contextmenu 随后
+        // 拿不到目标 td）：吞掉 mousedown，放行原生 contextmenu 冒泡到编辑器右键菜单
+        //（表格操作目标由 wrap 的 contextmenu 监听记录，2026-12-26 用户要求）。
+        if (ev.button === 2) { ev.preventDefault(); return; }
         // [TOC] 块（2026-10-21 用户要求：目录不允许编辑、点击无反应）：遮罩内任何点击
         // （含目录链接/遮罩空白）一律无反应——不映射源码行、不进编辑、不跳转。保留与通用
         // 路径一致的「先提交在编表格格」，避免点 TOC 把进行中的格编辑悬空；仅右上「删除」
@@ -2572,7 +2576,9 @@
         if (i >= 0 && rows[0] && rows[0].children[i]) {
           const kr = colTrackEl.getBoundingClientRect();
           const hr = rows[0].children[i].getBoundingClientRect();
-          colGripEl.style.left = (hr.left - kr.left + hr.width / 2) + 'px';
+          const colL = hr.left - kr.left, colR = hr.right - kr.left;
+          const gripL = colL + hr.width / 2;
+          colGripEl.style.left = gripL + 'px';
           colGripEl.style.opacity = '1';
         } else {
           colGripEl.style.opacity = '0';
@@ -2592,9 +2598,10 @@
           // 为基准定位（2026-10-13 反馈 #2 留白改造）
           const kr = rowTrackEl.getBoundingClientRect();
           const rr = rowHoverTr.getBoundingClientRect();
-          // 按实测把手高居中（悬停态 16px → -8；按下/拖动态高 = 行高 → -行高/2）
           const gh = rowGripEl.getBoundingClientRect().height || 16;
-          rowGripEl.style.top = (rr.top - kr.top + rr.height / 2 - gh / 2) + 'px';
+          const rowT = rr.top - kr.top, rowB = rr.bottom - kr.top, rowC = (rowT + rowB) / 2;
+          const gripT = Math.min(Math.max(rowC - gh / 2, rowT), rowB - gh);
+          rowGripEl.style.top = gripT + 'px';
           rowGripEl.style.opacity = '1';
         } else {
           rowGripEl.style.opacity = '0';
@@ -2637,6 +2644,22 @@
         setRowHover(null); setColHover(-1);
       });
       wrap.addEventListener('mouseleave', () => { setRowHover(null); setColHover(-1); });
+      // 右键菜单目标（2026-12-26 用户要求：行/列删除改为右键菜单操作）：
+      // 右键落在单元格上时记下所在行/列号，事件照常冒泡到 #editor-wrapper 弹出既有
+      // 「表格操作」子菜单；executeMenuAction 与 updateTableOpMenuState 据此走
+      // WYSIWYG 分支（渲染表不含分隔行 tr → trIdx 直接 = TMTableOps 行号，0=表头）。
+      wrap.addEventListener('contextmenu', (e) => {
+        const cellEl = e.target && e.target.closest ? e.target.closest('td,th') : null;
+        if (!cellEl) return;
+        const trNow = cellEl.closest('tr');
+        const tableNow = cellEl.closest('table');
+        if (!trNow || !tableNow) return;
+        self._wysiwygCtxTable = {
+          maskNode: wrap.closest('.' + MASK_CLASS),
+          rowIdx: Array.from(tableNow.querySelectorAll('tr')).indexOf(trNow),
+          colIdx: Array.from(trNow.children).indexOf(cellEl),
+        };
+      });
     },
 
     // 整表块回写（增行/增列/行/列换位）。行数可能变 → 旧块表行号整体位移：
@@ -2697,6 +2720,45 @@
       const tRow = (kind === 'row') ? rows.length - 2 : 0;
       const tCol = (kind === 'row') ? 0 : lastInfo.cells.length - 1;
       this._wysiwygStartCellEditAt(tRow, tCol, newIdx);
+    },
+
+    // 删除行/列（WYSIWYG 手柄 ×）：复用 TMTableOps 纯函数，回写整块
+    // WYSIWYG 右键菜单表格操作（2026-12-26 用户要求：行/列增删改走右键菜单，
+    // 不再提供悬停 × 按钮）。op ∈ insertRowAbove/insertRowBelow/deleteRow/
+    // insertColLeft/insertColRight/deleteCol；rowIdx/colIdx 来自右键时记录的
+    // _wysiwygCtxTable（渲染表不含分隔行 tr → trIdx 直接 = TMTableOps 行号）。
+    _wysiwygTableOp(op, ctx) {
+      const cm = this.cm;
+      const ops = (typeof window !== 'undefined' && window.TMTableOps) || null;
+      const maskNode = ctx && ctx.maskNode;
+      const blockIdx = maskNode ? parseInt(maskNode.getAttribute('data-block-index'), 10) : NaN;
+      if (!cm || !ops || !isFinite(blockIdx)) return false;
+      if (this._wysiwygCellEditing) this._wysiwygEndCellEdit(true, false);
+      const b = (this._wysiwygBlocks && isFinite(blockIdx)) ? this._wysiwygBlocks[blockIdx] : null;
+      if (!b) return false;
+      const src = this._wysiwygBlockSource(b);
+      const rowIdx = isFinite(ctx.rowIdx) ? ctx.rowIdx : -1;
+      const colIdx = isFinite(ctx.colIdx) ? ctx.colIdx : -1;
+      let newSrc = null;
+      switch (op) {
+        case 'insertRowAbove': if (rowIdx >= 1) newSrc = ops.insertRow(src, rowIdx, 'above'); break;
+        case 'insertRowBelow': if (rowIdx >= 0) newSrc = ops.insertRow(src, rowIdx, 'below'); break;
+        case 'deleteRow':      if (rowIdx >= 1) newSrc = ops.deleteRow(src, rowIdx); break;
+        case 'insertColLeft':  if (colIdx >= 0) newSrc = ops.insertColumn(src, colIdx, 'left'); break;
+        case 'insertColRight': if (colIdx >= 0) newSrc = ops.insertColumn(src, colIdx, 'right'); break;
+        case 'deleteCol':      if (colIdx >= 0) newSrc = ops.deleteColumn(src, colIdx); break;
+        default: return false;
+      }
+      if (!newSrc || newSrc === src) return false;
+      const startLine = b.start;
+      if (!this._wysiwygCommitTableBlock(blockIdx, newSrc, '-wysiwygTableOp-' + op)) return false;
+      const newIdx = this.wysiwygBlockIndexAt(startLine);
+      if (newIdx >= 0 && this._wysiwygBlocks && this._wysiwygBlocks[newIdx]) {
+        const nb = this._wysiwygBlocks[newIdx];
+        const rows = this._wysiwygBlockSource(nb).split('\n');
+        if (rows.length > 2) this._wysiwygStartCellEditAt(0, 0, newIdx);
+      }
+      return true;
     },
 
     // 行/列拖拽入口（pointerdown，先于 mousedown）：
