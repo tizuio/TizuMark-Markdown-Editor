@@ -14,10 +14,10 @@ const fs = require('fs');
 const path = require('path');
 const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles.css'), 'utf8');
 
-// ---------- 需求2：醒目祖母绿高亮（编辑 + 预览共用 .search-match，与 Markdown 黄色区分）----------
-test('css: .search-match 为醒目祖母绿（与 Markdown 黄色高亮区分）', async () => {
-  assert.ok(/\.search-match\s*\{[^}]*background-color:\s*#00c389/s.test(css),
-    '.search-match 应使用醒目祖母绿 background-color: #00c389（与 Markdown ==高亮== 黄色区分）');
+// ---------- 需求2：薄荷奶绿高亮（编辑 + 预览共用 .search-match，与 Markdown 黄色区分）----------
+test('css: .search-match 为薄荷奶绿深字（与 Markdown 黄色高亮区分）', async () => {
+  assert.ok(/\.search-match\s*\{[^}]*background-color:\s*#b8e6d4/s.test(css),
+    '.search-match 应使用薄荷奶绿 background-color: #b8e6d4（与 Markdown ==高亮== 黄色区分）');
   assert.ok(!/\.search-match\s*\{[^}]*background-color:\s*#ffe24d/s.test(css),
     '.search-match 不应再是旧黄色 #ffe24d');
 });

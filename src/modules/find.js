@@ -9,11 +9,15 @@
       initFindReplace() {
         const findPanel = document.getElementById('find-panel');
         const findInput = document.getElementById('find-input');
+        const findClearBtn = document.getElementById('find-clear');
         const replaceInput = document.getElementById('replace-input');
         const findCount = document.getElementById('find-count');
         let lastQuery = '';
         this.findMarks = this.findMarks || []; // 全部高亮的 markText 句柄
-  
+        this.findMatchRanges = []; // 与 findMarks 一一对应的 {from, to}，用于切换当前项时重建单个 mark
+        this.findCurrentIndex = -1; // 当前匹配在 findMarks 中的下标，-1 表示无
+        this.previewCurrentIndex = -1; // 预览中当前 <mark> 的下标，-1 表示无
+
         const isSafeRegex = FindReplace.isSafeRegex;
   
         // 带步数上限的安全匹配计数：避免灾难性回溯卡死主线程
@@ -55,18 +59,29 @@
         let findComposing = false; // 输入法合成中（拼音/手写）：期间不触发搜索，避免主线程被反复全量高亮占满而卡死
         const debounce = (fn, delay) => {
           let t = null;
-          return (...args) => { if (t) clearTimeout(t); t = setTimeout(() => fn(...args), delay); };
+          const wrapped = (...args) => {
+            if (t) clearTimeout(t);
+            t = setTimeout(() => { t = null; fn(...args); }, delay);
+          };
+          wrapped.cancel = () => { if (t) { clearTimeout(t); t = null; } };
+          return wrapped;
+        };
+        const syncFindClearBtn = () => {
+          if (findClearBtn) findClearBtn.classList.toggle('hidden', !findInput.value);
         };
         const updateCount = () => {
           if (findComposing) return; // 拼音合成中跳过；合成结束会立刻搜一次
           const query = findInput.value;
-          if (!query) { findCount.textContent = ''; return; }
           const caseSensitive = document.getElementById('find-case').checked;
           const useRegex = document.getElementById('find-regex').checked;
+          // 入口统一清旧高亮：清空搜索框（点 x 或删字）或输入非法正则时不再残留上一次的匹配高亮
+          if (!query || (useRegex && !isSafeRegex(query))) {
+            this.clearAllFindHighlights();
+            return;
+          }
           const text = this.cm.getValue();
           let count = 0;
           if (useRegex) {
-            if (!isSafeRegex(query)) { findCount.textContent = ''; return; }
             const re = makeRegex(query, caseSensitive ? 'g' : 'gi');
             if (re) { const c = safeMatchCount(text, re); count = c < 0 ? '∞' : c; }
           } else {
@@ -78,16 +93,31 @@
           if (count === '∞') { findCount.textContent = this.t('tooManyMatches') || '∞'; }
           else findCount.textContent = count > 0 ? count + this.t('matches') : this.t('noMatches');
           this.highlightAllMatches();
-          // 预览框（编辑模式下与编辑框并排）同样黄色高亮
-          this.highlightPreviewMatches(query, caseSensitive, useRegex);
+          // 预览框（编辑模式下与编辑框并排）同样高亮，并同步当前匹配色
+          this.highlightPreviewMatches(query, caseSensitive, useRegex, this.findCurrentIndex);
         };
-  
+
         // 输入防抖：避免每敲一个字符就同步全量搜索+高亮（尤其中文拼音边输边搜会卡死）
         const debouncedFindUpdate = debounce(() => updateCount(), 160);
-        findInput.addEventListener('input', debouncedFindUpdate);
+        const clearFindSearch = () => {
+          debouncedFindUpdate.cancel();
+          findInput.value = '';
+          this.clearAllFindHighlights();
+          syncFindClearBtn();
+          findInput.focus();
+        };
+        this._clearFindSearch = clearFindSearch;
+        this._cancelFindTimers = () => debouncedFindUpdate.cancel();
+        findInput.addEventListener('input', () => {
+          syncFindClearBtn();
+          if (!findInput.value) { clearFindSearch(); return; }
+          debouncedFindUpdate();
+        });
+        if (findClearBtn) findClearBtn.addEventListener('click', () => clearFindSearch());
         findInput.addEventListener('compositionstart', () => { findComposing = true; });
         findInput.addEventListener('compositionend', () => {
           findComposing = false;
+          syncFindClearBtn();
           updateCount(); // 合成结束立即搜索一次，即时反馈
         });
         document.getElementById('find-case').addEventListener('change', updateCount);
@@ -98,6 +128,7 @@
           const cursor = getSearchCursor();
           if (cursor && cursor.findNext()) {
             this.cm.setSelection(cursor.from(), cursor.to());
+            this.setFindCurrentMatch(cursor.from(), cursor.to());
             this.cm.scrollIntoView({ from: cursor.from(), to: cursor.to() }, 100);
           } else if (cursor && loop) {
             const q = findInput.value;
@@ -110,6 +141,7 @@
             );
             if (cursor2.findNext()) {
               this.cm.setSelection(cursor2.from(), cursor2.to());
+              this.setFindCurrentMatch(cursor2.from(), cursor2.to());
               this.cm.scrollIntoView({ from: cursor2.from(), to: cursor2.to() }, 100);
             }
           }
@@ -147,9 +179,11 @@
           const loop = document.getElementById('find-loop').checked;
           if (lastMatch) {
             this.cm.setSelection(lastMatch.from, lastMatch.to);
+            this.setFindCurrentMatch(lastMatch.from, lastMatch.to);
             this.cm.scrollIntoView({ from: lastMatch.from, to: lastMatch.to }, 100);
           } else if (loop && lastOverall) {
             this.cm.setSelection(lastOverall.from, lastOverall.to);
+            this.setFindCurrentMatch(lastOverall.from, lastOverall.to);
             this.cm.scrollIntoView({ from: lastOverall.from, to: lastOverall.to }, 100);
           }
         });
@@ -208,21 +242,48 @@
       initPreviewFind() {
         const previewFindInput = document.getElementById('preview-find-input');
         const previewFindCount = document.getElementById('preview-find-count');
+        const previewClearBtn = document.getElementById('preview-find-clear');
         this.previewSelections = [];
         this.previewSelectionIndex = -1;
-  
+
         let previewComposing = false; // 输入法合成中：期间不触发预览搜索，避免卡顿
-        const debouncePreview = (fn, delay) => { let t = null; return (...args) => { if (t) clearTimeout(t); t = setTimeout(() => fn(...args), delay); }; };
+        const debouncePreview = (fn, delay) => {
+          let t = null;
+          const wrapped = (...args) => { if (t) clearTimeout(t); t = setTimeout(() => { t = null; fn(...args); }, delay); };
+          wrapped.cancel = () => { if (t) { clearTimeout(t); t = null; } };
+          return wrapped;
+        };
+        // 输入防抖 + 输入法合成守卫：避免预览框边输边搜卡死
+        const debouncedPreviewUpdate = debouncePreview(() => updatePreviewCount(), 160);
+        const syncPreviewClearBtn = () => {
+          if (previewClearBtn) previewClearBtn.classList.toggle('hidden', !previewFindInput.value);
+        };
+        const clearPreviewSearch = () => {
+          debouncedPreviewUpdate.cancel();
+          previewFindInput.value = '';
+          this.clearAllPreviewHighlights();
+          syncPreviewClearBtn();
+          previewFindInput.focus();
+        };
+        this._clearPreviewSearch = clearPreviewSearch;
+        const prevCancel = this._cancelFindTimers || (() => {});
+        this._cancelFindTimers = () => { prevCancel(); debouncedPreviewUpdate.cancel(); };
+        const closePreviewFindPanel = () => {
+          document.getElementById('preview-find-panel').classList.add('hidden');
+          debouncedPreviewUpdate.cancel();
+          this.clearAllPreviewHighlights();
+          syncPreviewClearBtn();
+        };
         const updatePreviewCount = () => {
           if (previewComposing) return;
           const query = previewFindInput.value;
-          if (!query) { previewFindCount.textContent = ''; this.clearPreviewHighlight(); return; }
+          if (!query) { this.clearAllPreviewHighlights(); return; }
           const caseSensitive = document.getElementById('preview-find-case').checked;
           const useRegex = document.getElementById('preview-find-regex').checked;
           const text = this.preview.textContent;
           let count = 0;
           if (useRegex) {
-            if (!isSafeRegex(query)) { previewFindCount.textContent = ''; return; }
+            if (!isSafeRegex(query)) { previewFindCount.textContent = ''; this.clearPreviewHighlights(); this.previewCurrentIndex = -1; return; }
             const re = makeRegex(query, caseSensitive ? 'g' : 'gi');
             if (re) { const c = safeMatchCount(text, re); count = c < 0 ? '∞' : c; }
           } else {
@@ -234,9 +295,10 @@
           if (count === '∞') { previewFindCount.textContent = this.t('tooManyMatches') || '∞'; }
           else previewFindCount.textContent = count > 0 ? count + this.t('matches') : this.t('noMatches');
           if (query && count !== '∞' && count > 0) {
-            this.highlightPreviewMatches(query, caseSensitive, useRegex);
+            this.highlightPreviewMatches(query, caseSensitive, useRegex, this.previewCurrentIndex);
           } else {
             this.clearPreviewHighlights();
+            this.previewCurrentIndex = -1;
           }
         };
   
@@ -298,7 +360,13 @@
             if (!found && loop) targetMatch = matches[0];
           }
   
-          if (targetMatch) this.highlightPreviewMatch(targetMatch);
+          if (targetMatch) {
+            const idx = matches.indexOf(targetMatch);
+            this.setPreviewCurrentMatch(idx);
+            const marks = this.preview.querySelectorAll('mark.preview-search-hl');
+            if (marks[idx] && marks[idx].scrollIntoView) marks[idx].scrollIntoView({ behavior: 'auto', block: 'center' });
+            else if (!marks[idx]) this.highlightPreviewMatch(targetMatch);
+          }
         };
   
         this.highlightPreviewMatch = (target) => {
@@ -329,33 +397,31 @@
           this.clearPreviewHighlights();
         };
   
-        // 输入防抖 + 输入法合成守卫：避免预览框边输边搜卡死
-        const debouncedPreviewUpdate = debouncePreview(() => updatePreviewCount(), 160);
-        previewFindInput.addEventListener('input', debouncedPreviewUpdate);
+        previewFindInput.addEventListener('input', () => {
+          syncPreviewClearBtn();
+          if (!previewFindInput.value) { clearPreviewSearch(); return; }
+          debouncedPreviewUpdate();
+        });
         previewFindInput.addEventListener('compositionstart', () => { previewComposing = true; });
         previewFindInput.addEventListener('compositionend', () => {
           previewComposing = false;
+          syncPreviewClearBtn();
           updatePreviewCount(); // 合成结束立即搜索一次
         });
         document.getElementById('preview-find-case').addEventListener('change', updatePreviewCount);
         document.getElementById('preview-find-regex').addEventListener('change', updatePreviewCount);
-  
+
         document.getElementById('preview-find-next').addEventListener('click', () => doPreviewFind(false));
         document.getElementById('preview-find-prev').addEventListener('click', () => doPreviewFind(true));
-        document.getElementById('preview-find-close').addEventListener('click', () => {
-          document.getElementById('preview-find-panel').classList.add('hidden');
-          this.clearPreviewHighlight();
-        });
-  
+        if (previewClearBtn) previewClearBtn.addEventListener('click', () => clearPreviewSearch());
+        document.getElementById('preview-find-close').addEventListener('click', () => closePreviewFindPanel());
+
         previewFindInput.addEventListener('keydown', (e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             doPreviewFind(e.shiftKey);
           }
-          if (e.key === 'Escape') {
-            document.getElementById('preview-find-panel').classList.add('hidden');
-            this.clearPreviewHighlight();
-          }
+          if (e.key === 'Escape') closePreviewFindPanel();
         });
       },
       toggleFindPanel(replaceMode = false) {
@@ -375,9 +441,10 @@
             }
             input.focus();
             input.select();
-            if (input.value) this.highlightPreviewMatches(input.value, document.getElementById('preview-find-case').checked, document.getElementById('preview-find-regex').checked);
+            if (input.value) this.highlightPreviewMatches(input.value, document.getElementById('preview-find-case').checked, document.getElementById('preview-find-regex').checked, 0);
+            this._syncFindClearButtons();
           } else {
-            this.clearPreviewHighlights();
+            this.closeFindHighlights();
           }
         } else {
           const panel = document.getElementById('find-panel');
@@ -392,24 +459,32 @@
             input.focus();
             input.select();
             this.highlightAllMatches();
-            // 预览框（编辑模式下与编辑框并排）同样黄色高亮
-            this.highlightPreviewMatches(input.value, document.getElementById('find-case').checked, document.getElementById('find-regex').checked);
+            // 预览框（编辑模式下与编辑框并排）同样高亮
+            this.highlightPreviewMatches(input.value, document.getElementById('find-case').checked, document.getElementById('find-regex').checked, this.findCurrentIndex);
+            this._syncFindClearButtons();
           } else {
-            this.clearFindHighlights();
+            this.closeFindHighlights();
           }
         }
       },
       closeFindPanel() {
         document.getElementById('find-panel').classList.add('hidden');
         document.getElementById('preview-find-panel').classList.add('hidden');
-        this.clearPreviewHighlight();
-        this.clearFindHighlights();
+        this.closeFindHighlights();
         if (this.viewMode === 'edit') {
           this.cm.focus();
         }
       },
+      // 关闭查找栏 / 切到其它搜索时的统一收尾：取消排队中的防抖任务 + 清编辑区/预览全部高亮与当前项 + 同步 x 按钮
+      closeFindHighlights() {
+        if (this._cancelFindTimers) this._cancelFindTimers();
+        this.clearAllFindHighlights();
+        this.clearAllPreviewHighlights();
+        this._syncFindClearButtons();
+      },
       highlightAllMatches() {
         // 全部高亮：用 getSearchCursor 遍历所有匹配，markText 加 .search-match 类。
+        // 当前项由 _setFindCurrentIndex 单独重建为 .search-match.search-match-current（单 span 双类，无重叠嵌套）。
         // 上限 2000 防止超大文档卡顿；超限仅高亮前 2000 个（计数仍由 updateCount 准确显示）。
         this.clearFindHighlights();
         const findInput = document.getElementById('find-input');
@@ -433,19 +508,85 @@
           let count = 0;
           while (cursor.findNext()) {
             if (count >= LIMIT) break;
+            const from = cursor.from(), to = cursor.to();
+            this.findMatchRanges.push({ from, to });
             try {
-              const mark = this.cm.markText(cursor.from(), cursor.to(), { className: 'search-match' });
+              const mark = this.cm.markText(from, to, { className: 'search-match' });
               this.findMarks.push(mark);
-            } catch (_) {}
+            } catch (_) { this.findMarks.push(null); }
             count++;
           }
         });
+        // 初始当前项：光标处之后的第一个匹配，没有则回到第一个匹配
+        const cur = this.cm.getCursor();
+        let idx = this.findMatchRanges.findIndex(r =>
+          r.from.line > cur.line || (r.from.line === cur.line && r.from.ch >= cur.ch));
+        if (idx < 0) idx = this.findMatchRanges.length ? 0 : -1;
+        this._setFindCurrentIndex(idx);
+      },
+      _rebuildFindMarkAt(index, isCurrent) {
+        const range = this.findMatchRanges[index];
+        if (!range || !this.cm) return;
+        const old = this.findMarks[index];
+        if (old) { try { old.clear(); } catch (_) {} }
+        try {
+          this.findMarks[index] = this.cm.markText(range.from, range.to, {
+            className: isCurrent ? 'search-match search-match-current' : 'search-match'
+          });
+        } catch (_) { this.findMarks[index] = null; }
+      },
+      _setFindCurrentIndex(idx) {
+        const prev = this.findCurrentIndex;
+        if (prev >= 0 && prev !== idx) this._rebuildFindMarkAt(prev, false);
+        this.findCurrentIndex = (idx >= 0 && idx < this.findMatchRanges.length) ? idx : -1;
+        if (this.findCurrentIndex >= 0) this._rebuildFindMarkAt(this.findCurrentIndex, true);
+        this.setPreviewCurrentMatch(this.findCurrentIndex);
+      },
+      // 定位当前匹配（find-next / find-prev 选中后调用）：按位置找出下标，切换当前项颜色
+      setFindCurrentMatch(from, to) {
+        if (!from || !to || !this.findMatchRanges.length) {
+          this._setFindCurrentIndex(-1);
+          return;
+        }
+        const idx = this.findMatchRanges.findIndex(r =>
+          r.from.line === from.line && r.from.ch === from.ch && r.to.line === to.line && r.to.ch === to.ch);
+        this._setFindCurrentIndex(idx);
+      },
+      setPreviewCurrentMatch(index) {
+        this.previewCurrentIndex = index;
+        const pv = this.preview;
+        if (!pv) return;
+        pv.querySelectorAll('mark.preview-search-hl').forEach((m, i) => {
+          m.classList.toggle('preview-search-hl-current', i === index);
+        });
+      },
+      _syncFindClearButtons() {
+        const fi = document.getElementById('find-input');
+        const fc = document.getElementById('find-clear');
+        if (fi && fc) fc.classList.toggle('hidden', !fi.value);
+        const pfi = document.getElementById('preview-find-input');
+        const pfc = document.getElementById('preview-find-clear');
+        if (pfi && pfc) pfc.classList.toggle('hidden', !pfi.value);
+      },
+      clearAllFindHighlights() {
+        this.clearFindHighlights();
+        this.clearPreviewHighlights();
+        const fc = document.getElementById('find-count');
+        if (fc) fc.textContent = '';
+      },
+      clearAllPreviewHighlights() {
+        this.clearPreviewHighlights();
+        const pfc = document.getElementById('preview-find-count');
+        if (pfc) pfc.textContent = '';
+        this.previewCurrentIndex = -1;
       },
       clearFindHighlights() {
         if (this.findMarks && this.findMarks.length) {
           this.findMarks.forEach(m => { try { m.clear(); } catch (_) {} });
         }
         this.findMarks = [];
+        this.findMatchRanges = [];
+        this.findCurrentIndex = -1;
       },
       // 跨文件搜索高亮：独立于文件内查找（findMarks），便于两种查找互斥时各自清理互不干扰
       clearCrossSearchHighlights() {
@@ -466,6 +607,7 @@
         });
         pv.normalize();
         this._safeClearSelection();
+        this.previewCurrentIndex = -1;
       },
       // 仅清空落在 #preview 内的文档选区。
       // 关键修复：若焦点落在搜索框 / 编辑器等可编辑元素上（其选区不在 #preview 内），
@@ -479,7 +621,7 @@
         if (!pv || !pv.contains(sel.anchorNode)) return;
         sel.removeAllRanges();
       },
-      highlightPreviewMatches(query, caseSensitive, useRegex) {
+      highlightPreviewMatches(query, caseSensitive, useRegex, currentIndex = -1) {
         const pv = this.preview;
         if (!pv) return;
         this.clearPreviewHighlights();
@@ -509,6 +651,8 @@
           }
         }
         if (!matches.length) return;
+        if (currentIndex >= matches.length) currentIndex = -1;
+        this.previewCurrentIndex = currentIndex;
         const walker = document.createTreeWalker(pv, NodeFilter.SHOW_TEXT, null, false);
         const nodes = [];
         let node;
@@ -519,17 +663,17 @@
           const len = n.nodeValue.length;
           const nodeMatches = [];
           while (mi < matches.length && matches[mi][0] >= charCount && matches[mi][1] <= charCount + len) {
-            nodeMatches.push([matches[mi][0] - charCount, matches[mi][1] - charCount]);
+            nodeMatches.push([matches[mi][0] - charCount, matches[mi][1] - charCount, mi]);
             mi++;
           }
           while (mi < matches.length && matches[mi][0] >= charCount && matches[mi][0] < charCount + len && matches[mi][1] > charCount + len) mi++;
           for (let k = nodeMatches.length - 1; k >= 0; k--) {
-            const s = nodeMatches[k][0], e = nodeMatches[k][1];
+            const s = nodeMatches[k][0], e = nodeMatches[k][1], matchIdx = nodeMatches[k][2];
             const range = document.createRange();
             range.setStart(n, s);
             range.setEnd(n, e);
             const mark = document.createElement('mark');
-            mark.className = 'search-match preview-search-hl';
+            mark.className = 'search-match preview-search-hl' + (matchIdx === currentIndex ? ' preview-search-hl-current' : '');
             try { range.surroundContents(mark); } catch (_) {}
           }
           charCount += len;
@@ -542,8 +686,7 @@
         // 互斥：打开跨文件搜索时关闭页面内查找并清除高亮，避免两种查找同时干扰编辑器/预览
         document.getElementById('find-panel').classList.add('hidden');
         document.getElementById('preview-find-panel').classList.add('hidden');
-        this.clearFindHighlights();
-        this.clearPreviewHighlights();
+        this.closeFindHighlights();
         this.clearCrossSearchHighlights();
         // 浮动面板定位：首次显示在右上角避免遮挡正文；已拖动过则保持上次位置并夹取在视口内
         const panel = document.getElementById('cs-panel');

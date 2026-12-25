@@ -1618,21 +1618,56 @@ body {
 .find-panel.hidden { display: none; }
 
 /* 全部高亮：find 面板输入时遍历所有匹配并用 markText 标记 .search-match。
-   醒目祖母绿背景，与 Markdown ==高亮== 的黄色明显区分；当前跳转项仍由 CM/原生选区高亮区分。*/
+   薄荷马卡龙底 + 深字，与 Markdown ==高亮== 的黄色明显区分；当前项用同色系深薄荷实底 + 白字拉开明度差。
+   无渐变、无边框/描边、无阴影，仅靠两色对比区分。*/
 .search-match {
-  background-color: #00c389;
-  box-shadow: 0 0 0 1px rgba(0, 150, 105, 0.6);
+  background-color: #b8e6d4;
   border-radius: 2px;
-  color: inherit;
+  color: #1c4237;
 }
 /* 预览中的搜索高亮是 <mark> 元素，会被 .preview-content mark 的黄色规则以更高特异性覆盖，
    故用更高特异性（.preview-content mark.search-match）确保搜索色生效，与 Markdown 黄色高亮区分 */
 .preview-content mark.search-match {
-  background-color: #00c389;
-  box-shadow: 0 0 0 1px rgba(0, 150, 105, 0.6);
-  color: inherit;
+  background-color: #b8e6d4;
+  color: #1c4237;
   padding: 1px 4px;
   border-radius: 3px;
+}
+/* 当前匹配项：低饱和墨松绿实底 + 白字，与其余匹配（薄荷奶绿）明显区分，
+   使「上一个 / 下一个」跳转时一眼可辨当前落在哪一处（编辑器 + 预览同色） */
+.search-match.search-match-current {
+  background-color: #2c5a48;
+  color: #ffffff;
+}
+.preview-content mark.search-match.preview-search-hl-current {
+  background-color: #2c5a48;
+  color: #ffffff;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+/* 编辑区 token 语法色会覆盖 mark 内文字色；统一高亮块内文字色以保证对比度 */
+.CodeMirror .search-match,
+.CodeMirror .search-match span {
+  color: #1c4237 !important;
+}
+.CodeMirror .search-match.search-match-current,
+.CodeMirror .search-match.search-match-current span {
+  color: #ffffff !important;
+}
+/* 暗色主题：深墨绿底白字，当前匹配提亮为松绿白字，保持明度差与可读性 */
+[data-theme="dark"] .search-match,
+[data-theme="dark"] .preview-content mark.search-match {
+  background-color: #264d43;
+  color: #ffffff;
+}
+[data-theme="dark"] .search-match.search-match-current,
+[data-theme="dark"] .preview-content mark.search-match.preview-search-hl-current {
+  background-color: #3d8a6e;
+  color: #ffffff;
+}
+[data-theme="dark"] .CodeMirror .search-match,
+[data-theme="dark"] .CodeMirror .search-match span {
+  color: #ffffff !important;
 }
 
 /* 跨文件搜索弹框：非模态浮动面板，不遮挡编辑器交互，可拖动到任意位置。
@@ -1729,8 +1764,14 @@ body {
   flex-wrap: wrap;
 }
 
+.find-input-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .find-input {
-  padding: 3px 8px;
+  padding: 3px 22px 3px 8px;
   border: 1px solid var(--border-color);
   border-radius: 3px;
   font-size: calc(var(--ui-font-size) * 0.9231);
@@ -1742,6 +1783,25 @@ body {
 }
 
 .find-input:focus { outline: none; border-color: var(--accent-color); }
+
+/* 搜索框内清空按钮：仅清空输入内容（不关闭查找栏），有内容时显示。
+   应用无全局 .hidden 规则，必须显式定义 */
+.find-clear-btn {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: calc(var(--ui-font-size) * 1.0769);
+  line-height: 1;
+  padding: 1px 4px;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.find-clear-btn:hover { color: var(--text-primary); background: var(--border-color); }
+.find-clear-btn.hidden { display: none; }
 
 .find-option {
   font-size: calc(var(--ui-font-size) * 0.8462);

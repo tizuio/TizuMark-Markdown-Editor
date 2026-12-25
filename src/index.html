@@ -394,7 +394,10 @@
 
     <div id="find-panel" class="find-panel hidden">
       <div class="find-row">
-        <input type="text" id="find-input" placeholder="查找..." class="find-input">
+        <div class="find-input-wrap">
+          <input type="text" id="find-input" placeholder="查找..." class="find-input">
+          <button id="find-clear" class="find-clear-btn hidden" title="清空查找内容" aria-label="清空查找内容">&times;</button>
+        </div>
         <label class="find-option"><input type="checkbox" id="find-case"> 区分大小写</label>
         <label class="find-option"><input type="checkbox" id="find-regex"> 正则</label>
         <label class="find-option"><input type="checkbox" id="find-loop"> 循环查找</label>
@@ -411,7 +414,10 @@
 
     <div id="preview-find-panel" class="find-panel hidden">
       <div class="find-row">
-        <input type="text" id="preview-find-input" placeholder="在预览中查找..." class="find-input">
+        <div class="find-input-wrap">
+          <input type="text" id="preview-find-input" placeholder="在预览中查找..." class="find-input">
+          <button id="preview-find-clear" class="find-clear-btn hidden" title="清空查找内容" aria-label="清空查找内容">&times;</button>
+        </div>
         <label class="find-option"><input type="checkbox" id="preview-find-case"> 区分大小写</label>
         <label class="find-option"><input type="checkbox" id="preview-find-regex"> 正则</label>
         <label class="find-option"><input type="checkbox" id="preview-find-loop"> 循环查找</label>
