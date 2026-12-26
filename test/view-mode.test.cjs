@@ -204,6 +204,12 @@ test('viewmode: 三模式 tab 容器几何与窄窗图标降级断点', () => {
   assert.match(tabBase, /border:\s*1px solid transparent/, '非选中 tab 应预占透明描边（选中态出现描边时无布局跳动）');
   assert.match(tabBase, /border-radius:\s*999px/, 'tab 应为胶囊圆角');
 
+  // 图标-文字像素级对齐（2026-12-27 用户截图反馈）：行盒高度锁成与图标一致
+  const iconBlock = pick(/\.view-mode-tab \.icon\s*\{[^}]*\}/, '.view-mode-tab .icon');
+  assert.match(iconBlock, /display:\s*block/, 'tab 图标应为 block（消除 inline 基线怪癖）');
+  const nameLh = /(\.view-mode-tab \.mode-name)\s*\{[^}]*line-height:\s*14px/.exec(css);
+  assert.ok(nameLh, 'mode-name 行盒应锁 14px（与 14px 图标同高，居中取整一致）');
+
   // 窄窗降级：≤920px 隐藏文字标签只留图标（方案 C 的两档 CSS）
   const mq = pick(/@media \(max-width:\s*920px\)\s*\{[\s\S]*?\n\}/, '≤920px 降级媒体查询');
   assert.match(mq, /\.view-mode-tabs \.mode-name\s*\{\s*display:\s*none;?\s*\}/,
@@ -255,12 +261,13 @@ test('viewmode: tab 当前模式高亮（淡底 / 主题色文字 / 过渡时长
     return m[0];
   };
 
+  // 方案 J（2026-12-27 用户选定）：实心主题色胶囊 + 白字，暗色主题深字保对比度
   const activeBlock = pick(/\.view-mode-tab\.active\s*\{[^}]*\}/, '.view-mode-tab.active');
-  assert.match(activeBlock, /background-color:\s*var\(--accent-subtle\)/, '当前模式胶囊应为淡主题色底（比旧 accent-muted 更清爽，描边补足醒目度）');
-  assert.match(activeBlock, /border-color:\s*var\(--accent-muted\)/, '选中胶囊应有主题色描边（用户选定「胶囊带外框」）');
-  assert.match(activeBlock, /color:\s*var\(--accent-pressed\)/, '当前模式文字应为主题色系（accent-pressed）');
+  assert.match(activeBlock, /background-color:\s*var\(--accent-color\)/, '当前模式胶囊应实心填 accent-color（方案 J，醒目）');
+  assert.match(activeBlock, /border-color:\s*var\(--accent-color\)/, '预占描边应翻转为 accent 同色（尺寸零跳动）');
+  assert.match(activeBlock, /color:\s*#ffffff/, '实心 accent 上文字应为白色（浅色主题）');
   const darkActive = pick(/\[data-theme="dark"\] \.view-mode-tab\.active\s*\{[^}]*\}/, 'dark 下的 active');
-  assert.match(darkActive, /var\(--accent-hover\)/, '暗色下文字需提亮到 accent-hover 才过对比度线');
+  assert.match(darkActive, /rgba\(0,\s*0,\s*0,\s*0\.82\)/, '暗色 accent 是亮色变体，白字对比不足——应改深色字（Fluent 同款）');
 
   const hoverBlock = pick(/\.view-mode-tab:hover\s*\{[^}]*\}/, '.view-mode-tab:hover');
   assert.match(hoverBlock, /background-color:\s*var\(--bg-hover\)/, 'tab 悬停应为中性底（bg-hover），不得与选中胶囊的 accent-subtle 撞色');

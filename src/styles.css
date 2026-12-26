@@ -855,21 +855,30 @@ body {
   width: 14px;
   height: 14px;
   flex-shrink: 0;
+  display: block;
 }
+
+/* 图标-文字像素级对齐（2026-12-27 用户截图反馈）：mode-name 行盒高度锁成与
+   图标一致的 14px——默认行高（约 1.33×字号）的行盒比图标高，CJK 字形基线偏下，
+   叠加 125% DPI 取整就出现图标偏高/文字偏低。同高盒子居中后取整行为一致。 */
+.view-mode-tab .mode-name { line-height: 14px; }
 
 .view-mode-tab:hover {
   color: var(--text-primary);
   background-color: var(--bg-hover);
 }
 
-/* 当前模式：胶囊（淡主题色底 + 主题色描边 + 主题色文字）——容器有外框，
-   选中胶囊再自带一层描边，双层边界在 34px 窄顶栏里仍一眼可辨 */
+/* 当前模式：实心主题色胶囊（方案 J，2026-12-27 用户选定）——
+   整颗填实 accent + 白字，一眼锁定当前模式；预占的透明描边翻转为同色，
+   尺寸零跳动。图标 stroke 用 currentColor 随文字变白。 */
 .view-mode-tab.active {
-  background-color: var(--accent-subtle);
-  border-color: var(--accent-muted);
-  color: var(--accent-pressed);
+  background-color: var(--accent-color);
+  border-color: var(--accent-color);
+  color: #ffffff;
 }
-[data-theme="dark"] .view-mode-tab.active { color: var(--accent-hover); }
+/* 暗色主题：accent 是亮色变体（如 #4a9eff），白字对比度不足——
+   改用深色字（Fluent/WinUI 暗色 accent 按钮同款做法），底仍实心 accent */
+[data-theme="dark"] .view-mode-tab.active { color: rgba(0, 0, 0, 0.82); }
 
 /* 窄窗降级：≤920px 隐藏文字标签只留图标（同一套 DOM 两档 CSS，不做 JS 判断） */
 @media (max-width: 920px) {
@@ -884,7 +893,7 @@ body {
   background: var(--accent-muted);
   color: var(--accent-pressed);
   font-size: calc(var(--ui-font-size) * 0.6);
-  line-height: 1.4;
+  line-height: 1;
   font-weight: 500;
   letter-spacing: .2px;
 }
