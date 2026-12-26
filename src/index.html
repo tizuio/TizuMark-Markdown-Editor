@@ -245,7 +245,10 @@
           </div>
         </div>
         <div class="toolbar-center" data-tauri-drag-region>
-          <span id="active-document-title" class="active-document-title" data-tauri-drag-region></span>
+          <!-- title 上不得挂 data-tauri-drag-region：拖拽区元素收不到鼠标事件，
+               原生 title 悬停提示（完整路径）永远不会弹（2026-12-27 用户反馈）。
+               拖拽热区由 toolbar-center 限宽后的两侧留白承担。 -->
+          <span id="active-document-title" class="active-document-title"></span>
         </div>
         <div class="toolbar-right">
           <!-- 三模式 tab（方案 C，2026-12-26 用户反馈下拉切换不便）：一键直达恢复为

@@ -49,30 +49,106 @@ test('title bar shows file name and full path below the view-mode tabs', async (
   });
 });
 
-test('path overflow hides the path segment, full path stays on hover title', async () => {
+test('title mode cascade: full path first, collapse button texts, then filename fallback', async () => {
   await withEditor({}, async (w, ed) => {
     const d = w.document;
     await ed.addTab('README.md', 'readme', 'C:/project/docs/README.md');
     ed.refreshDocumentTitle();
     const title = d.getElementById('active-document-title');
     const pathEl = title.querySelector('.doc-path');
-    assert.ok(pathEl && !title.classList.contains('path-overflow'),
-      'jsdom 无布局（scrollWidth=0）不应误判截断，路径应默认显示');
-    assert.equal(title.title, 'C:/project/docs/README.md', '悬停 title 保留完整路径');
-
-    // 模拟宽度不够：路径段被截断（scrollWidth > clientWidth）→ 整段隐藏只留文件名
+    // 空间足够（stub 布局：路径需求 500、可用 1000）→ 最优档：全路径独占显示
     Object.defineProperty(pathEl, 'scrollWidth', { configurable: true, value: 500 });
-    Object.defineProperty(pathEl, 'clientWidth', { configurable: true, value: 100 });
-    ed._syncDocPathOverflow();
-    assert.ok(title.classList.contains('path-overflow'), '截断时应挂 path-overflow 类隐藏路径段');
-    assert.ok(title.querySelector('.doc-name'), '文件名仍应保留');
-    assert.equal(title.title, 'C:/project/docs/README.md', '隐藏路径后悬停仍能看到全路径');
+    Object.defineProperty(pathEl, 'clientWidth', { configurable: true, value: 1000 });
+    ed._syncDocTitleMode();
+    assert.ok(title.classList.contains('title-mode-path'), '空间足够时应为 title-mode-path（全路径独占）');
+    assert.ok(!title.classList.contains('title-mode-name'), '不应退到文件名兜底');
+    assert.ok(!d.body.classList.contains('title-compact-btns'), '未截断时不应折叠按钮文字');
+    assert.equal(title.title, 'C:/project/docs/README.md', '悬停 title 保留完整路径');
+    // 全路径独占时文件名与分隔符隐藏（DOM 保留，textContent 断言不受影响）
+    assert.equal(title.querySelector('.doc-name').textContent, 'README.md', '文件名节点仍存在');
 
-    // 窗口变宽：空间够 → 路径恢复显示（先复位再测量，不受 display:none 0 尺寸误判）
-    Object.defineProperty(pathEl, 'clientWidth', { configurable: true, value: 500 });
-    ed._syncDocPathOverflow();
-    assert.ok(!title.classList.contains('path-overflow'), '宽度足够时应移除 path-overflow，恢复全路径显示');
+    // 不可测量（clientWidth=0，路径被其他规则隐藏/未布局）→ 直接落文件名兜底：
+    // 全路径独占模式会藏掉文件名，若路径又被别的规则藏掉标题栏会两端全空
+    // （2026-12-27 用户截图反馈的根因，双保险防回归）
+    Object.defineProperty(pathEl, 'clientWidth', { configurable: true, value: 0 });
+    ed._syncDocTitleMode();
+    assert.ok(title.classList.contains('title-mode-name'), '路径不可测量时应退到文件名兜底（标题栏不留空）');
+    assert.ok(!title.classList.contains('title-mode-path'), '不可测量时不得停留全路径独占模式');
+    assert.ok(!d.body.classList.contains('title-compact-btns') && !d.body.classList.contains('title-compact-tabs'),
+      '不可测量时不应折叠按钮/tab 文字');
+    assert.ok(title.querySelector('.doc-name'), '文件名节点仍应保留（保证标题栏有内容）');
+    assert.equal(title.title, 'C:/project/docs/README.md', '悬停 title 仍保留完整路径');
+
+    // 模拟真实布局：clientWidth 随折叠类增长（按钮/tab 文字收起会腾出空间），
+    // scrollWidth 为路径内容需求（恒 500）
+    const stubWidths = (base, withBtns, withTabs) => {
+      Object.defineProperty(pathEl, 'scrollWidth', { configurable: true, value: 500 });
+      Object.defineProperty(pathEl, 'clientWidth', {
+        configurable: true,
+        get() {
+          if (d.body.classList.contains('title-compact-tabs')) return withTabs;
+          if (d.body.classList.contains('title-compact-btns')) return withBtns;
+          return base;
+        },
+      });
+    };
+
+    // 一级折叠即可放下的场景：按钮文字收起后路径保住，tab 不动
+    stubWidths(400, 520, 600);
+    ed._syncDocTitleMode();
+    assert.ok(d.body.classList.contains('title-compact-btns'), '截断时应先折叠按钮文字');
+    assert.ok(!d.body.classList.contains('title-compact-tabs'), '一级折叠够用时不应再折 tab 文字');
+    assert.ok(title.classList.contains('title-mode-path'), '按钮折叠后路径应保住（不退文件名）');
+
+    // 二级折叠场景：按钮不够，tab 也收起后路径保住
+    stubWidths(400, 450, 520);
+    ed._syncDocTitleMode();
+    assert.ok(d.body.classList.contains('title-compact-btns'), '应保持按钮折叠');
+    assert.ok(d.body.classList.contains('title-compact-tabs'), '仍不够时应折叠 tab 文字');
+    assert.ok(title.classList.contains('title-mode-path'), 'tab 折叠后路径应保住');
+
+    // 兜底场景：两级折叠都放不下 → 只显示文件名，折叠复位
+    stubWidths(400, 450, 450);
+    ed._syncDocTitleMode();
+    assert.ok(title.classList.contains('title-mode-name'), '两级折叠仍不够应退到只显示文件名');
+    assert.ok(!title.classList.contains('title-mode-path'), '全路径模式应退出');
+    assert.ok(!d.body.classList.contains('title-compact-btns') && !d.body.classList.contains('title-compact-tabs'),
+      '文件名兜底时折叠应复位（文件名很短无需折叠）');
+    assert.equal(title.title, 'C:/project/docs/README.md', '兜底后悬停仍能看到全路径');
+
+    // 拖宽复位：空间足够 → 回到全路径独占，折叠类清空
+    stubWidths(1000, 1000, 1000);
+    ed._syncDocTitleMode();
+    assert.ok(title.classList.contains('title-mode-path') && !title.classList.contains('title-mode-name'),
+      '变宽后应恢复全路径独占');
+    assert.ok(!d.body.classList.contains('title-compact-btns') && !d.body.classList.contains('title-compact-tabs'),
+      '变宽后按钮/tab 文字应恢复显示');
   });
+});
+
+test('title mode CSS: path cap removed, mode rules and compact cascade present', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const css = fs.readFileSync(path.join(require('./helpers/app-env.cjs').ROOT, 'src', 'styles.css'), 'utf8');
+  // 路径优先：去掉旧的 560px 限宽，标题可用整行
+  const titleBlock = /#active-document-title\s*\{[^}]*\}/.exec(css);
+  assert.ok(titleBlock, '应有 #active-document-title 样式块');
+  assert.match(titleBlock[0], /max-width:\s*100%/, '标题不应再限宽 560px（路径优先）');
+  // 两种模式规则
+  assert.match(css, /#active-document-title\.title-mode-path \.doc-name,\s*#active-document-title\.title-mode-path \.doc-path::before\s*\{\s*display:\s*none;/,
+    '全路径独占时应隐藏文件名与分隔符');
+  assert.match(css, /#active-document-title\.title-mode-name \.doc-path\s*\{\s*display:\s*none;/,
+    '文件名兜底时应隐藏路径段');
+  // 级联折叠规则
+  assert.match(css, /body\.title-compact-btns \.toolbar-btn span\s*\{\s*display:\s*none;/,
+    '一级折叠：按钮文字收起');
+  assert.match(css, /body\.title-compact-tabs \.view-mode-tabs \.mode-name\s*\{\s*display:\s*none;/,
+    '二级折叠：tab 文字收起');
+  // 旧媒体查询不得回归：@media ≤900px 隐藏 .doc-path 会在窄窗（含 125% 缩放的
+  // 1080 物理像素窗）把路径藏掉，而 JS 测 display:none 元素得到 0 尺寸误判放得下、
+  // 停在全路径独占模式又藏掉文件名 → 标题栏两端全空（2026-12-27 用户截图反馈）
+  assert.doesNotMatch(css, /@media[^{]*max-width:\s*900px\s*\{[^}]*#active-document-title \.doc-path/,
+    '旧 @media(≤900px) 隐藏 .doc-path 的规则必须删除（窄窗由级联策略接管）');
 });
 
 test('history and neighboring tab controls operate on the active document only', async () => {

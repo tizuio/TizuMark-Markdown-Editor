@@ -119,21 +119,47 @@
           title.appendChild(pathEl);
         }
         title.title = path;
-        this._syncDocPathOverflow();
+        this._syncDocTitleMode();
       },
-      // 路径段显示策略（2026-12-27 用户要求）：优先显示全路径；宽度不够被截断
-      // （ellipsis 生效）时整段隐藏只留文件名，悬停经 title 仍能看到完整路径。
-      // 窗口缩放由 ResizeObserver（initDocumentChrome）触发 refreshDocumentTitle
-      // 重走此检查；jsdom 无布局（scrollWidth=0）视为未截断。
-      _syncDocPathOverflow() {
+      // 标题栏显示策略（2026-12-27 用户要求，优先级从高到低）：
+      //   ① 全路径独占显示——只显示全路径，不再重复显示左侧文件名（全路径里本就有文件名）
+      //   ② 宽度不够 → 先折叠两侧按钮文字为纯图标（body.title-compact-btns），路径不动
+      //   ③ 仍不够 → 再折叠模式 tab 文字（body.title-compact-tabs）
+      //   ④ 最后才退到「只显示文件名」（title-mode-name），悬停 title 始终有完整路径
+      // 窗口缩放由 ResizeObserver（initDocumentChrome）触发 refreshDocumentTitle 重走；
+      // 每次从头复位折叠类再逐级加回，保证拖宽后按钮文字自动恢复；
+      // jsdom 无布局（scrollWidth=0）视为放得下，落①。
+      // 路径不可测量（clientWidth=0，被其他规则隐藏或未布局）时直接落④文件名兜底：
+      // 全路径独占模式会藏掉文件名，若路径又被别的规则藏掉，标题栏会两端全空
+      // （2026-12-27 用户截图反馈的根因，双保险防回归）。
+      _syncDocTitleMode() {
         const title = document.getElementById('active-document-title');
         if (!title) return;
         const pathEl = title.querySelector('.doc-path');
-        if (!pathEl) { title.classList.remove('path-overflow'); return; }
-        // 之前隐藏过则先恢复显示再测量，避免拿 display:none 的 0 尺寸误判
-        title.classList.remove('path-overflow');
-        const truncated = pathEl.scrollWidth > pathEl.clientWidth + 1;
-        title.classList.toggle('path-overflow', truncated);
+        if (!pathEl) {
+          title.classList.remove('title-mode-path', 'title-mode-name');
+          document.body.classList.remove('title-compact-btns', 'title-compact-tabs');
+          return;
+        }
+        const truncated = () => pathEl.scrollWidth > pathEl.clientWidth + 1;
+        document.body.classList.remove('title-compact-btns', 'title-compact-tabs');
+        title.classList.remove('title-mode-name');
+        if (pathEl.clientWidth === 0) {
+          title.classList.remove('title-mode-path');
+          title.classList.add('title-mode-name');
+          return;
+        }
+        title.classList.add('title-mode-path');
+        if (!truncated()) return;
+        document.body.classList.add('title-compact-btns');
+        if (!truncated()) return;
+        document.body.classList.add('title-compact-tabs');
+        if (!truncated()) return;
+        // 两级折叠都放不下 → 退回文件名兜底，同时复位折叠
+        // （文件名很短，无需为它牺牲按钮/tab 文字；拖宽后走不到此分支自然恢复）
+        document.body.classList.remove('title-compact-btns', 'title-compact-tabs');
+        title.classList.remove('title-mode-path');
+        title.classList.add('title-mode-name');
       },
       // 构造顶栏「未保存」徽章：独立成方法供 refreshDocumentTitle 与
       // refreshDocumentDirtyBadge（脏状态翻转时重建）共用

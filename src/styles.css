@@ -518,12 +518,12 @@ body {
 .toolbar {
   display: flex;
   align-items: center;
-  /* issue #112 曾加高到 38px（菜单离边界更远）；2026-12-27 用户要求收窄 → 34px，
-     按钮 24px 仍居中舒适，窗口拖拽热区足够。高度三处联动。 */
+  /* issue #112 曾加高到 38px；2026-12-27 两轮收窄：38 → 34 → 32px（用户要求再小），
+     按钮 24px 仍居中。高度三处联动。 */
   padding: 0 12px;
-  height: 34px;
-  min-height: 34px;
-  max-height: 34px;
+  height: 32px;
+  min-height: 32px;
+  max-height: 32px;
   border-bottom: 1px solid var(--border-color);
   -webkit-app-region: drag;
   position: relative;
@@ -789,7 +789,7 @@ body {
 
 .window-btn {
   width: 32px;
-  height: 34px;
+  height: 32px;
   border: none;
   background: transparent;
   color: var(--text-primary);
@@ -828,7 +828,7 @@ body {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
+  padding: 1px;
   border: 1px solid var(--border-color);
   border-radius: 999px;
   background: var(--bg-secondary);
@@ -838,7 +838,7 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
+  padding: 2px 10px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
@@ -874,7 +874,7 @@ body {
 /* 窄窗降级：≤920px 隐藏文字标签只留图标（同一套 DOM 两档 CSS，不做 JS 判断） */
 @media (max-width: 920px) {
   .view-mode-tabs .mode-name { display: none; }
-  .view-mode-tab { padding: 5px 8px; gap: 0; }
+  .view-mode-tab { padding: 3px 7px; gap: 0; }
 }
 
 /* beta 角标：只标第三项，做成小胶囊，不抢 tab 文字视线 */
@@ -8997,20 +8997,27 @@ body .CodeMirror-hint { color: inherit; }
 body li.CodeMirror-hint-active { background: var(--accent-color, #08f); color: #fff; }
 
 /* Document navigation: active filename, opened-document sidebar, status controls. */
-/* 文档标题回到标题栏正中（模式切换已改为右侧下拉按钮）：
-   居中、限宽省略，文件名主色 + 全路径弱化，title 属性保留完整路径供悬停查看。 */
+/* 文档标题在标题栏正中：
+   - 限宽语义（2026-12-27 用户确认）：max-width:100% = toolbar-center（flex:1）的
+     实际剩余宽度——两侧按钮/tab 文字被级联折叠收成图标后，中间变宽，上限随之变宽。
+     路径始终优先吃满这个宽度，极限才退文件名兜底。
+   - no-drag：挂了拖拽热区（data-tauri-drag-region / drag region）的元素收不到
+     鼠标事件，原生 title 悬停提示（完整路径）不弹——本元素必须可 hover（用户反馈）。
+     窗口拖拽由 toolbar-center 限宽后的两侧留白承担。 */
 #active-document-title {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   width: 100%;
-  max-width: min(100%, 560px);
+  max-width: 100%;
   min-width: 0;
   line-height: 1.1;
   overflow: hidden;
   white-space: nowrap;
   flex-shrink: 1;
+  -webkit-app-region: no-drag;
+  cursor: default;
   font-size: calc(var(--ui-font-size) * .88);
 }
 #active-document-title .doc-name { color: var(--text-primary); flex-shrink: 0; }
@@ -9049,13 +9056,19 @@ body li.CodeMirror-hint-active { background: var(--accent-color, #08f); color: #
 @media (prefers-reduced-motion: reduce) {
   #active-document-title .doc-unsaved { animation: none; }
 }
-/* 窄窗空间不足时隐藏路径、只留文件名，保住正中标题与两侧按钮不打架 */
-@media (max-width: 900px) {
-  #active-document-title .doc-path { display: none; }
-}
-/* 路径段被截断（宽度不够显示全路径）时整段隐藏只留文件名：
-   悬停 title 仍有完整路径；由 toolbar.js _syncDocPathOverflow 按实际布局切换 */
-#active-document-title.path-overflow .doc-path { display: none; }
+/* 标题栏显示模式（toolbar.js _syncDocTitleMode 级联驱动，2026-12-27）：
+   title-mode-path = 全路径独占（隐藏文件名与分隔符，路径里本就含文件名）；
+   title-mode-name = 全路径显示不开时的兜底（只显示文件名，悬停 title 有全路径）。
+   注意：不得再用 @media (max-width:900px) 隐藏 .doc-path——窄窗由级联策略接管，
+   旧媒体查询会把路径藏掉而 JS 测量 display:none 元素得到 0 尺寸误判「放得下」，
+   停在全路径独占模式又藏掉文件名，标题栏两端全空（2026-12-27 用户截图反馈）。 */
+#active-document-title.title-mode-path .doc-name,
+#active-document-title.title-mode-path .doc-path::before { display: none; }
+#active-document-title.title-mode-name .doc-path { display: none; }
+/* 路径优先的级联折叠：先折按钮文字为纯图标，再折模式 tab 文字，最后才收窄路径 */
+body.title-compact-btns .toolbar-btn span { display: none; }
+body.title-compact-tabs .view-mode-tabs .mode-name { display: none; }
+body.title-compact-tabs .view-mode-tab { padding: 5px 8px; gap: 0; }
 .tab-bar-scroll { container-type: inline-size; }
 .tab-scroll-arrow.hidden { display: flex !important; visibility: hidden; pointer-events: none; }
 .tab.active { width: max-content; max-width: 100cqw; min-width: 0; }

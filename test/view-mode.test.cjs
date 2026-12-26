@@ -197,10 +197,10 @@ test('viewmode: 三模式 tab 容器几何与窄窗图标降级断点', () => {
   assert.match(wrap, /border:\s*1px solid var\(--border-color\)/, 'tab 组应有描边锁定边界（胶囊带外框）');
   assert.match(wrap, /border-radius:\s*999px/, '外框也应为胶囊形状，与内部 tab 圆角贴合');
 
-  // tab 内边距口径：4px 12px（胶囊留出横向呼吸），并预占 1px 透明描边——
+  // tab 内边距口径：2px 10px（2026-12-27 用户要求胶囊收窄），并预占 1px 透明描边——
   // 选中态描边出现时尺寸不跳变
   const tabBase = pick(/\.view-mode-tab\s*\{[^}]*\}/, '.view-mode-tab');
-  assert.match(tabBase, /padding:\s*4px 12px/, 'tab 内边距应为胶囊口径 4px 12px');
+  assert.match(tabBase, /padding:\s*2px 10px/, 'tab 内边距应为收窄后的胶囊口径 2px 10px');
   assert.match(tabBase, /border:\s*1px solid transparent/, '非选中 tab 应预占透明描边（选中态出现描边时无布局跳动）');
   assert.match(tabBase, /border-radius:\s*999px/, 'tab 应为胶囊圆角');
 
@@ -208,16 +208,36 @@ test('viewmode: 三模式 tab 容器几何与窄窗图标降级断点', () => {
   const mq = pick(/@media \(max-width:\s*920px\)\s*\{[\s\S]*?\n\}/, '≤920px 降级媒体查询');
   assert.match(mq, /\.view-mode-tabs \.mode-name\s*\{\s*display:\s*none;?\s*\}/,
     '窄窗必须隐藏 .mode-name 文字标签');
-  assert.match(mq, /\.view-mode-tab\s*\{[^}]*padding:\s*5px 8px/,
+  assert.match(mq, /\.view-mode-tab\s*\{[^}]*padding:\s*3px 7px/,
     '窄窗下 tab 应收窄内边距');
 
-  // 顶栏高度：2026-12-27 用户要求 38 → 34px（三处联动 + 窗口控制按钮同步）
+  // 顶栏高度：2026-12-27 用户两轮收窄 38 → 34 → 32px（三处联动 + 窗口控制按钮同步）
   const toolbar = pick(/\.toolbar\s*\{[^}]*\}/, '.toolbar');
   for (const h of ['height', 'min-height', 'max-height']) {
-    assert.match(toolbar, new RegExp(h + ':\\s*34px'), '.toolbar 的 ' + h + ' 应为 34px');
+    assert.match(toolbar, new RegExp(h + ':\\s*32px'), '.toolbar 的 ' + h + ' 应为 32px');
   }
   const winBtn = pick(/\.window-btn\s*\{[^}]*\}/, '.window-btn');
-  assert.match(winBtn, /height:\s*34px/, '窗口控制按钮高度应随顶栏同步为 34px');
+  assert.match(winBtn, /height:\s*32px/, '窗口控制按钮高度应随顶栏同步为 32px');
+});
+
+// 顶栏标题可 hover（完整路径原生提示）：2026-12-27 用户反馈 title 悬停无提示，
+// 根因是 #active-document-title 挂了 data-tauri-drag-region——拖拽区元素收不到
+// 鼠标事件。两层守卫：HTML 属性移除 + CSS no-drag。
+test('viewmode: 标题元素可 hover（不得挂拖拽热区），完整路径 tooltip 保留', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const ROOT = require('./helpers/app-env.cjs').ROOT;
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'styles.css'), 'utf8');
+  const titleTag = /<span id="active-document-title"[^>]*>/.exec(html);
+  assert.ok(titleTag, '应有 #active-document-title 元素');
+  assert.doesNotMatch(titleTag[0], /data-tauri-drag-region/,
+    'title 元素不得挂 data-tauri-drag-region（拖拽区收不到鼠标事件，tooltip 不弹）');
+  const titleBlock = /#active-document-title\s*\{[^}]*\}/.exec(css);
+  assert.ok(titleBlock, '应有 #active-document-title 样式块');
+  assert.match(titleBlock[0], /-webkit-app-region:\s*no-drag/, 'CSS 层应为 no-drag（可接收鼠标事件）');
+  // toolbar-center 仍是拖拽热区（title 限宽后两侧留白承担窗口拖拽）
+  assert.match(html, /<div class="toolbar-center" data-tauri-drag-region>/, 'toolbar-center 应保留拖拽热区');
 });
 
 // 2026-12-20 起沿用的高亮语言：当前模式「主题色淡底 + 主题色文字」。
