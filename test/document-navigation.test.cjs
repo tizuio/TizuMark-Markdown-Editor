@@ -49,6 +49,32 @@ test('title bar shows file name and full path below the view-mode tabs', async (
   });
 });
 
+test('path overflow hides the path segment, full path stays on hover title', async () => {
+  await withEditor({}, async (w, ed) => {
+    const d = w.document;
+    await ed.addTab('README.md', 'readme', 'C:/project/docs/README.md');
+    ed.refreshDocumentTitle();
+    const title = d.getElementById('active-document-title');
+    const pathEl = title.querySelector('.doc-path');
+    assert.ok(pathEl && !title.classList.contains('path-overflow'),
+      'jsdom 无布局（scrollWidth=0）不应误判截断，路径应默认显示');
+    assert.equal(title.title, 'C:/project/docs/README.md', '悬停 title 保留完整路径');
+
+    // 模拟宽度不够：路径段被截断（scrollWidth > clientWidth）→ 整段隐藏只留文件名
+    Object.defineProperty(pathEl, 'scrollWidth', { configurable: true, value: 500 });
+    Object.defineProperty(pathEl, 'clientWidth', { configurable: true, value: 100 });
+    ed._syncDocPathOverflow();
+    assert.ok(title.classList.contains('path-overflow'), '截断时应挂 path-overflow 类隐藏路径段');
+    assert.ok(title.querySelector('.doc-name'), '文件名仍应保留');
+    assert.equal(title.title, 'C:/project/docs/README.md', '隐藏路径后悬停仍能看到全路径');
+
+    // 窗口变宽：空间够 → 路径恢复显示（先复位再测量，不受 display:none 0 尺寸误判）
+    Object.defineProperty(pathEl, 'clientWidth', { configurable: true, value: 500 });
+    ed._syncDocPathOverflow();
+    assert.ok(!title.classList.contains('path-overflow'), '宽度足够时应移除 path-overflow，恢复全路径显示');
+  });
+});
+
 test('history and neighboring tab controls operate on the active document only', async () => {
   await withEditor({}, async (w, ed) => {
     const d = w.document;
@@ -108,14 +134,17 @@ test('title bar shows unsaved badge while modified and clears it after save/tab 
   });
 });
 
-test('mode switch is a right-side dropdown; lightbox controls are outside the zoom stage and close the viewer', async () => {
+test('mode switch is a right-side tab group; lightbox controls are outside the zoom stage and close the viewer', async () => {
   await withEditor({}, async (w, ed) => {
     const d = w.document;
-    // 2026-12-20 重构：模式切换改为顶栏右侧单按钮 + 下拉菜单（有道云笔记式）
-    const menu = d.getElementById('view-mode-menu');
-    assert.ok(menu && menu.closest('.mode-dropdown') && menu.closest('.toolbar-right'), '模式下拉菜单应在顶栏右侧的 .mode-dropdown 内');
-    assert.ok(menu.classList.contains('hidden'), '视图下拉默认应收起（2026-12-21 用户反馈：启动即展开是回归）');
-    assert.ok(d.getElementById('btn-view-mode'), '应有触发下拉的单按钮');
+    // 2026-12-26 方案 C：模式切换改为顶栏右侧常驻三 tab（一键直达，宽窗带文字/窄窗纯图标）
+    const tabs = d.getElementById('view-mode-tabs');
+    assert.ok(tabs && tabs.closest('.toolbar-right'), '三模式 tab 组应在顶栏右侧 .toolbar-right 内');
+    for (const id of ['btn-view-preview', 'btn-view-edit', 'btn-view-wysiwyg']) {
+      const el = d.getElementById(id);
+      assert.ok(el && el.closest('.view-mode-tabs'), '三 tab 应都在 view-mode-tabs 内: ' + id);
+    }
+    assert.ok(!d.getElementById('btn-view-mode'), '下拉触发按钮应已退役');
     assert.ok(!d.querySelector('.toolbar-center #view-mode-tabs'), '正中不应再保留胶囊容器');
     assert.ok(!d.querySelector('#format-toolbar #view-mode-tabs'), '模式切换不应留在格式工具栏');
     assert.ok(!d.querySelector('footer #view-mode-tabs'), '模式切换不应留在底部状态栏');

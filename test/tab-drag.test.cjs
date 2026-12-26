@@ -52,9 +52,9 @@ const harnessFn = function () {
   // 动态创建 app.js 里所有 getElementById 用到的 id（空元素），避免 initEventListeners 因缺元素抛错
   const src = window.__APPJS_SOURCE;
   const ids = [...new Set([...src.matchAll(/getElementById\('([^']+)'\)/g)].map(m => m[1]))];
-  // 另有三个工具栏按钮来自 toolbarDropdowns 数组变量（非 getElementById 字面量），需显式补齐
-  // （btn-view-mode 因 theme.js 的 getElementById 字面量会被上方正则创建，但同样要补齐与包裹）
-  const extraIds = ['btn-file', 'btn-help', 'btn-view-mode'];
+  // 另有两个工具栏按钮来自 toolbarDropdowns 数组变量（非 getElementById 字面量），需显式补齐
+  // （视图模式 2026-12-26 已从下拉改为常驻三 tab，不再走 toolbarDropdowns 通道）
+  const extraIds = ['btn-file', 'btn-help'];
   [...ids, ...extraIds].forEach(id => {
     if (document.getElementById(id)) return;
     const el = document.createElement('div');
@@ -68,8 +68,8 @@ const harnessFn = function () {
     el.className = cls;
     document.body.appendChild(el);
   });
-  // 三个工具栏按钮需包在 .dropdown 内（initEventListeners 用 closest('.dropdown')）
-  ['btn-file', 'btn-help', 'btn-view-mode'].forEach(bid => {
+  // 两个工具栏按钮需包在 .dropdown 内（initEventListeners 用 closest('.dropdown')）
+  ['btn-file', 'btn-help'].forEach(bid => {
     const btn = document.getElementById(bid);
     if (btn && !btn.closest('.dropdown')) {
       const dd = document.createElement('div');

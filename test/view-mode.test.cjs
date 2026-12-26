@@ -179,11 +179,10 @@ test('viewmode: toggleCollapse 折叠按行锚点还原（issue #105）', async 
   } finally { cleanup(w); }
 });
 
-// 2026-12-20 重构：模式切换从标题栏正中的胶囊改为右侧单按钮 + 下拉菜单
-// （有道云笔记式，用户选定）。旧胶囊几何断言随之退役，改为锁下拉菜单的关键几何：
-// 右对齐弹出（按钮贴窗口右缘）、菜单项与 dropdown-item 同内边距口径、
-// 行高不再锁 1（菜单项是普通流式行）。
-test('viewmode: 模式下拉右对齐弹出且菜单项与 dropdown-item 同口径', () => {
+// 2026-12-26 方案 C：模式切换从下拉菜单改回常驻三 tab（用户反馈下拉切换不便）。
+// 旧下拉几何断言随之退役，改为锁 tab 组的关键几何：圆角容器描边、
+// tab 内边距口径、窄窗(≤920px)降级为纯图标。
+test('viewmode: 三模式 tab 容器几何与窄窗图标降级断点', () => {
   const fs = require('fs');
   const path = require('path');
   const css = fs.readFileSync(path.join(require('./helpers/app-env.cjs').ROOT, 'src', 'styles.css'), 'utf8');
@@ -192,19 +191,38 @@ test('viewmode: 模式下拉右对齐弹出且菜单项与 dropdown-item 同口�
     assert.ok(m, '未找到 ' + label + ' 的样式块');
     return m[0];
   };
-  // 右对齐弹出：按钮在标题栏最右，左对齐会把菜单弹到窗口外
-  const menuBlock = pick(/\.mode-dropdown \.dropdown-menu\s*\{[^}]*\}/, '.mode-dropdown .dropdown-menu');
-  assert.match(menuBlock, /right:\s*0/, '模式下拉菜单必须右对齐（right:0），左对齐会溢出窗口');
-  assert.match(menuBlock, /min-width:\s*180px/, '菜单应有最小宽度，避免三项挤成一坨');
+  // 容器：圆角描边淡底，与工具栏其他控件同族
+  const wrap = pick(/\.view-mode-tabs\s*\{[^}]*\}/, '.view-mode-tabs');
+  assert.match(wrap, /display:\s*flex/, 'tab 组应为横向 flex 排布');
+  assert.match(wrap, /border:\s*1px solid var\(--border-color\)/, 'tab 组应有描边锁定边界（胶囊带外框）');
+  assert.match(wrap, /border-radius:\s*999px/, '外框也应为胶囊形状，与内部 tab 圆角贴合');
 
-  // 菜单项几何与 .dropdown-item 标准口径一致（8px 16px），观感与其他菜单统一
+  // tab 内边距口径：4px 12px（胶囊留出横向呼吸），并预占 1px 透明描边——
+  // 选中态描边出现时尺寸不跳变
   const tabBase = pick(/\.view-mode-tab\s*\{[^}]*\}/, '.view-mode-tab');
-  assert.match(tabBase, /padding:\s*8px 16px/, '菜单项内边距应与 dropdown-item 同为 8px 16px');
+  assert.match(tabBase, /padding:\s*4px 12px/, 'tab 内边距应为胶囊口径 4px 12px');
+  assert.match(tabBase, /border:\s*1px solid transparent/, '非选中 tab 应预占透明描边（选中态出现描边时无布局跳动）');
+  assert.match(tabBase, /border-radius:\s*999px/, 'tab 应为胶囊圆角');
+
+  // 窄窗降级：≤920px 隐藏文字标签只留图标（方案 C 的两档 CSS）
+  const mq = pick(/@media \(max-width:\s*920px\)\s*\{[\s\S]*?\n\}/, '≤920px 降级媒体查询');
+  assert.match(mq, /\.view-mode-tabs \.mode-name\s*\{\s*display:\s*none;?\s*\}/,
+    '窄窗必须隐藏 .mode-name 文字标签');
+  assert.match(mq, /\.view-mode-tab\s*\{[^}]*padding:\s*5px 8px/,
+    '窄窗下 tab 应收窄内边距');
+
+  // 顶栏高度：2026-12-27 用户要求 38 → 34px（三处联动 + 窗口控制按钮同步）
+  const toolbar = pick(/\.toolbar\s*\{[^}]*\}/, '.toolbar');
+  for (const h of ['height', 'min-height', 'max-height']) {
+    assert.match(toolbar, new RegExp(h + ':\\s*34px'), '.toolbar 的 ' + h + ' 应为 34px');
+  }
+  const winBtn = pick(/\.window-btn\s*\{[^}]*\}/, '.window-btn');
+  assert.match(winBtn, /height:\s*34px/, '窗口控制按钮高度应随顶栏同步为 34px');
 });
 
-// 2026-12-20 重构后：下拉菜单项的当前模式高亮沿用「主题色淡底 + 主题色文字」语言
-// （有道云「分屏编辑」同款），另加右侧对勾锁定「当前项」语义。
-test('viewmode: 下拉当前模式高亮（淡底 / 主题色文字 / 对勾 / 过渡时长）', () => {
+// 2026-12-20 起沿用的高亮语言：当前模式「主题色淡底 + 主题色文字」。
+// tab 常驻可见后无需对勾锁定语义——对勾已随下拉退役，不得残留。
+test('viewmode: tab 当前模式高亮（淡底 / 主题色文字 / 过渡时长，无对勾残留）', () => {
   const fs = require('fs');
   const path = require('path');
   const raw = fs.readFileSync(path.join(require('./helpers/app-env.cjs').ROOT, 'src', 'styles.css'), 'utf8');
@@ -218,83 +236,77 @@ test('viewmode: 下拉当前模式高亮（淡底 / 主题色文字 / 对勾 / �
   };
 
   const activeBlock = pick(/\.view-mode-tab\.active\s*\{[^}]*\}/, '.view-mode-tab.active');
-  assert.match(activeBlock, /background-color:\s*var\(--accent-muted\)/, '当前模式应为主题色淡底（实心填充在深色主题下会抢正文视觉重心）');
+  assert.match(activeBlock, /background-color:\s*var\(--accent-subtle\)/, '当前模式胶囊应为淡主题色底（比旧 accent-muted 更清爽，描边补足醒目度）');
+  assert.match(activeBlock, /border-color:\s*var\(--accent-muted\)/, '选中胶囊应有主题色描边（用户选定「胶囊带外框」）');
   assert.match(activeBlock, /color:\s*var\(--accent-pressed\)/, '当前模式文字应为主题色系（accent-pressed）');
   const darkActive = pick(/\[data-theme="dark"\] \.view-mode-tab\.active\s*\{[^}]*\}/, 'dark 下的 active');
   assert.match(darkActive, /var\(--accent-hover\)/, '暗色下文字需提亮到 accent-hover 才过对比度线');
 
   const hoverBlock = pick(/\.view-mode-tab:hover\s*\{[^}]*\}/, '.view-mode-tab:hover');
-  assert.match(hoverBlock, /background-color:\s*var\(--accent-subtle\)/, '菜单项悬停应为主题色更淡底（与面包屑 hover 同口径）');
-
-  // 对勾只在选中态显示：默认 opacity 0 占位（文字不跳），选中态 opacity 1
-  const checkBase = pick(/\.view-mode-tab \.mode-check\s*\{[^}]*\}/, '.mode-check 基础块');
-  assert.match(checkBase, /opacity:\s*0/, '对勾默认隐藏（占位保持布局稳定）');
-  const checkActive = pick(/\.view-mode-tab\.active \.mode-check\s*\{[^}]*\}/, '.mode-check 选中块');
-  assert.match(checkActive, /opacity:\s*1/, '选中项应显示对勾');
+  assert.match(hoverBlock, /background-color:\s*var\(--bg-hover\)/, 'tab 悬停应为中性底（bg-hover），不得与选中胶囊的 accent-subtle 撞色');
 
   // transition 每一项都必须带时长：`transition: a, b, c 0.2s` 里只有 c 拿到 0.2s
   const tabBase = pick(/\.view-mode-tab\s*\{[^}]*\}/, '.view-mode-tab');
   const tr = /transition:\s*([^;]+);/.exec(tabBase);
-  assert.ok(tr, '菜单项应有 transition');
+  assert.ok(tr, 'tab 应有 transition');
   const items = tr[1].split(',').map((s) => s.trim()).filter(Boolean);
   assert.ok(items.length >= 2, 'transition 应至少覆盖 background-color 与 color');
   items.forEach((it) => {
     assert.match(it, /\d+m?s/, 'transition 每项都要自带时长，否则该项是 0s 瞬变：' + it);
   });
+
+  // 下拉时代的选中对勾已随下拉退役：样式与 DOM 都不得残留
+  assert.doesNotMatch(css, /\.mode-check/, '下拉退役后 .mode-check 样式不得残留');
+  const html = fs.readFileSync(path.join(require('./helpers/app-env.cjs').ROOT, 'src', 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /mode-check/, '下拉退役后 mode-check 元素不得残留');
 });
 
-// 2026-12-20 主入口强调（用户选定 B+D 组合）：模式切换按钮淡底 + 主题色描边 +
-// 「切换视图」文字标签——与右侧普通工具钮拉开层次，常亮显眼。
-test('viewmode: 主入口按钮 B+D 强调（淡底描边 + 切换视图标签 + 三语文案）', () => {
+// 2026-12-26 下拉退役守卫：触发按钮/菜单/动态文字标签全部清干净，
+// i18n 两个只为其服务的键一并删除，不留死代码。
+test('viewmode: 下拉壳退役——btn-view-mode/mode-label/view-mode-menu 不残留，i18n 死键删除', () => {
   const fs = require('fs');
   const path = require('path');
   const ROOT = require('./helpers/app-env.cjs').ROOT;
-  const css = fs.readFileSync(path.join(ROOT, 'src', 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const html = fs.readFileSync(path.join(ROOT, 'src', 'index.html'), 'utf8');
+  const js = ['misc-ui.js', 'theme.js', 'layout.js'].map((f) =>
+    fs.readFileSync(path.join(ROOT, 'src', 'modules', f), 'utf8')).join('\n');
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'styles.css'), 'utf8');
 
-  const block = /#btn-view-mode\s*\{[^}]*\}/.exec(css);
-  assert.ok(block, '应有 #btn-view-mode 基础强调样式块');
-  assert.match(block[0], /background-color:\s*var\(--accent-subtle\)/, '应为主题色淡底（常亮但不压标题栏）');
-  assert.match(block[0], /border:\s*1px solid var\(--accent-muted\)/, '应有主题色描边锁定边界感');
-  const hover = /#btn-view-mode:hover\s*\{[^}]*\}/.exec(css);
-  assert.ok(hover, '应有 hover 加深样式块');
-  assert.match(hover[0], /var\(--accent-muted\)/, 'hover 应加深为 accent-muted 淡底');
-
-  // 2026-12-22：按钮文字改为跟随当前模式（applyViewMode 动态写入）——
-  // label 不再挂 data-i18n（applyLanguage 的 [data-i18n] 循环在 applyViewMode 之后
-  // 执行，挂了会把动态模式名覆盖回静态「切换视图」）；HTML 初始文案仅兜底
-  assert.doesNotMatch(html, /class="lbl mode-label" data-i18n="viewModeSwitch"/,
-    'mode-label 不应挂 data-i18n（会覆盖动态模式名）');
-  assert.match(html, /class="lbl mode-label">切换视图</, 'HTML 初始文案仍应保留作 JS 未就绪兜底');
+  assert.doesNotMatch(html, /id="btn-view-mode"|view-mode-menu|mode-dropdown|lbl mode-label/,
+    'HTML 不得残留下拉壳元素（set-image-*-mode-label 与格式栏 dropdown-arrow 是其他控件的合法类名，与此无关）');
+  assert.ok(html.includes('id="view-mode-tabs"'), '应有常驻三 tab 容器 view-mode-tabs');
+  assert.doesNotMatch(js, /btn-view-mode|view-mode-menu|mode-label|viewModeCurrentTip/,
+    'JS 不得残留下拉接线/动态文字写入');
+  assert.doesNotMatch(css, /#btn-view-mode|\.mode-dropdown|\.mode-check/,
+    'CSS 不得残留下拉样式');
+  // toolbarDropdowns 通道只剩文件/帮助两个菜单
+  assert.doesNotMatch(js, /menu:\s*'view-mode-menu'/, 'misc-ui 下拉通道不应再含视图模式');
   const i18n = fs.readFileSync(path.join(ROOT, 'src', 'modules', 'i18n-data.js'), 'utf8');
-  for (const text of ["viewModeSwitch: '切换视图'", "viewModeSwitch: 'Switch View'", "viewModeSwitch: 'Cambiar vista'",
-    "viewModeCurrentTip: '当前：{mode}，点击切换'", "viewModeCurrentTip: 'Current: {mode}, click to switch'",
-    "viewModeCurrentTip: 'Actual: {mode}, haga clic para cambiar'"]) {
-    assert.ok(i18n.includes(text), 'i18n 应含文案: ' + text);
+  for (const dead of ['viewModeSwitch:', 'viewModeCurrentTip:']) {
+    assert.ok(!i18n.includes(dead), 'i18n 死键应删除: ' + dead);
   }
 });
 
-// ── 按钮文字跟随当前模式（2026-12-22 用户反馈：看不出当前在哪个模式）─────────
-test('viewmode: 主按钮文字跟随当前模式，title/aria 提示当前模式', async () => {
+// ── 当前模式高亮跟随（2026-12-26 tab 化后 applyViewMode 的 .active 同步）─────
+test('viewmode: tab active 类跟随当前模式，宽窗文字标签不被 JS 改写', async () => {
   const { w, ed } = await makeEditor();
   try {
     const d = w.document;
-    const btn = d.getElementById('btn-view-mode');
-    const label = btn.querySelector('.mode-label');
-    assert.equal(label.textContent, ed.t('viewModeRead'), '启动（阅读模式）按钮应显示「阅读」');
-    assert.ok(btn.title.includes(ed.t('viewModeRead')), 'title 应提示当前模式');
+    const tabRead = d.getElementById('btn-view-preview');
+    const tabEdit = d.getElementById('btn-view-edit');
+    const tabWys = d.getElementById('btn-view-wysiwyg');
+    assert.ok(tabRead && tabEdit && tabWys, '三 tab 应齐全');
+    assert.ok(tabRead.classList.contains('active'), '启动（阅读模式）阅读 tab 应高亮');
+    assert.ok(!tabEdit.classList.contains('active') && !tabWys.classList.contains('active'),
+      '其余 tab 不应高亮');
     await ed.addTab('doc.md', '# hello', 'C:/docs/doc.md');
     ed.setViewMode('edit');
-    assert.equal(label.textContent, ed.t('viewModeSource'), '切源码后按钮应显示「源码」');
-    assert.ok(btn.title.includes(ed.t('viewModeSource')), 'title 应随切换更新');
-    assert.equal(btn.getAttribute('aria-label'), btn.title, 'aria-label 应与 title 同步');
+    assert.ok(tabEdit.classList.contains('active'), '切源码后源码 tab 应高亮');
+    assert.ok(!tabRead.classList.contains('active'), '阅读 tab 应让出高亮');
+    // 文字标签是静态 DOM 文案（i18n 经 data-i18n 管辖），JS 不再动态写入模式名
+    assert.equal(tabEdit.querySelector('.mode-name').textContent, '源码', 'tab 文字标签应保持静态');
     ed.setViewMode('preview');
-    assert.equal(label.textContent, ed.t('viewModeRead'), '切回阅读应恢复「阅读」');
-    // 语言切换后 applyLanguage 会跑 [data-i18n] 循环 + applyViewMode：
-    // 模式名应以目标语言重写、不被静态键覆盖
-    ed.settings.language = 'en';
-    ed.applyLanguage();
-    assert.equal(label.textContent, ed.t('viewModeRead'), '切英文后按钮应显示 Read（不被 data-i18n 覆盖）');
+    assert.ok(tabRead.classList.contains('active'), '切回阅读应恢复高亮');
   } finally { cleanup(w); }
 });
 

@@ -27,13 +27,13 @@ test('顶部视图模式为三钮，且文案已重命名为 阅读/源码/实�
   assert.match(html, /id="btn-view-edit"/, '缺少 btn-view-edit');
   assert.match(html, /id="btn-view-wysiwyg"/, '缺少 btn-view-wysiwyg（第三模式按钮）');
 
-  // 只在 #view-mode-menu（模式下拉菜单）内断言文案，避免误伤设置面板里的「预览」分区名等
-  const start = html.indexOf('id="view-mode-menu"');
-  assert.ok(start > 0, '未找到 #view-mode-menu 容器（模式下拉菜单）');
+  // 只在 #view-mode-tabs（三模式 tab 组）内断言文案，避免误伤设置面板里的「预览」分区名等
+  const start = html.indexOf('id="view-mode-tabs"');
+  assert.ok(start > 0, '未找到 #view-mode-tabs 容器（三模式 tab 组）');
   const block = html.slice(start, html.indexOf('</div>', html.indexOf('btn-view-wysiwyg')) + 6);
-  assert.match(block, /id="btn-view-preview"[^>]*>\s*<svg[^>]*>[\s\S]*?<\/svg>\s*<span>阅读<\/span>/, '阅读项应为图标+文字「阅读」');
-  assert.match(block, /id="btn-view-edit"[^>]*>[\s\S]*?<span>源码<\/span>/, '源码项应为图标+文字「源码」');
-  assert.match(block, /id="btn-view-wysiwyg"[^>]*>[\s\S]*?<span>实时预览<\/span>/, '实时预览项文字应为「实时预览」（beta 已拆成角标并去掉文案里的括号标注）');
+  assert.match(block, /id="btn-view-preview"[^>]*>\s*<svg[^>]*>[\s\S]*?<\/svg>\s*<span class="mode-name">阅读<\/span>/, '阅读 tab 应为图标+文字「阅读」');
+  assert.match(block, /id="btn-view-edit"[^>]*>[\s\S]*?<span class="mode-name">源码<\/span>/, '源码 tab 应为图标+文字「源码」');
+  assert.match(block, /id="btn-view-wysiwyg"[^>]*>[\s\S]*?<span class="mode-name">实时预览<\/span>/, '实时预览 tab 文字应为「实时预览」（beta 已拆成角标并去掉文案里的括号标注）');
   // beta 从文案里拆出来做成独立角标
   assert.match(block, /class="beta-badge">beta<\/span>/);
   assert.doesNotMatch(block, /实时预览（beta）/, 'beta 不应再写进按钮文案');

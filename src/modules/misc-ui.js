@@ -907,8 +907,7 @@
       const toolbarDropdowns = [
         { btn: 'btn-file', menu: 'file-menu' },
         { btn: 'btn-help', menu: 'help-menu' },
-        // 视图模式下拉（有道云笔记式单按钮）：点击弹出菜单选模式
-        { btn: 'btn-view-mode', menu: 'view-mode-menu' },
+        // 视图模式已从下拉改为常驻三 tab（2026-12-26 用户反馈），不再走下拉通道
       ];
 
       let toolbarHideTimer = null;

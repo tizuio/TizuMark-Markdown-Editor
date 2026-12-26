@@ -84,8 +84,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   await page.goto(URL, { waitUntil: 'networkidle2', timeout: 30000 });
   await page.waitForFunction('window.editor && window.editor.cm && window.editor.preview', { timeout: 20000 });
 
-  // 真实 UI 切到实时预览（WYSIWYG）
-  await page.click('#btn-view-mode');
+  // 真实 UI 切到实时预览（WYSIWYG）——2026-12-26 tab 化后三 tab 常驻可见，直接点目标 tab
   await page.click('#btn-view-wysiwyg');
   await page.waitForFunction("window.editor.viewMode === 'wysiwyg'", { timeout: 15000 });
 

@@ -510,21 +510,6 @@
         btnEdit.classList.toggle('active', this.viewMode === 'edit');
         if (btnWysiwyg) btnWysiwyg.classList.toggle('active', this.viewMode === 'wysiwyg');
 
-        // 主入口按钮文字跟随当前模式（2026-12-22 用户反馈：收起时看不出在哪个模式）。
-        // 所有切换路径（手动切换/切标签按类型强制/图片明文守卫/语言切换）最终都走
-        // applyViewMode，此处单一收口；HTML 初始「切换视图」仅作 JS 未就绪兜底。
-        const modeBtn = document.getElementById('btn-view-mode');
-        if (modeBtn) {
-          const label = modeBtn.querySelector('.mode-label');
-          const modeText = this.viewMode === 'preview' ? this.t('viewModeRead')
-            : this.viewMode === 'edit' ? this.t('viewModeSource')
-            : this.t('viewModeWysiwyg');
-          if (label) label.textContent = modeText;
-          const tip = this.t('viewModeCurrentTip', { mode: modeText });
-          modeBtn.title = tip;
-          modeBtn.setAttribute('aria-label', tip);
-        }
-  
         // 图片只支持阅读、非 md 明文只支持源码：三个模式按钮都保留可见；
         // 切到不支持的模式时由 setViewMode 的 _kind 守卫弹提示拦截，不隐藏按钮。
         btnPreview.style.display = '';

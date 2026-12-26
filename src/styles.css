@@ -518,11 +518,12 @@ body {
 .toolbar {
   display: flex;
   align-items: center;
-  /* issue #112：标题栏加高、菜单离边界更远；高度三处联动，胶囊垂直居中自动适配 */
+  /* issue #112 曾加高到 38px（菜单离边界更远）；2026-12-27 用户要求收窄 → 34px，
+     按钮 24px 仍居中舒适，窗口拖拽热区足够。高度三处联动。 */
   padding: 0 12px;
-  height: 38px;
-  min-height: 38px;
-  max-height: 38px;
+  height: 34px;
+  min-height: 34px;
+  max-height: 34px;
   border-bottom: 1px solid var(--border-color);
   -webkit-app-region: drag;
   position: relative;
@@ -547,8 +548,8 @@ body {
 }
 
 .app-icon {
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   margin-right: 6px;
   flex-shrink: 0;
   -webkit-app-region: no-drag;
@@ -788,7 +789,7 @@ body {
 
 .window-btn {
   width: 32px;
-  height: 38px;
+  height: 34px;
   border: none;
   background: transparent;
   color: var(--text-primary);
@@ -820,47 +821,33 @@ body {
   color: var(--accent-text) !important;
 }
 
-/* 视图模式下拉（有道云笔记式）：单按钮 + 下拉菜单选模式，当前项主题色淡底高亮。
-   菜单项沿用 .view-mode-tab 类（tooltip 绑定按类查找），几何不再是胶囊轨道。
-   菜单右对齐弹出（按钮贴窗口右缘，左对齐会溢出窗口）。 */
-.mode-dropdown .dropdown-menu {
-  left: auto;
-  right: 0;
-  min-width: 180px;
+/* 三模式 tab（方案 C，2026-12-26）：常驻 tab 一键直达，替代旧单按钮下拉——
+   宽窗带文字标签、窄窗(≤920px)自动降为纯图标，文件全路径空间不减反增。
+   项沿用 .view-mode-tab 类（tooltip 绑定按类查找），当前模式高亮语言不变。 */
+.view-mode-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  -webkit-app-region: no-drag;
 }
-/* 主入口强调（B+D 组合）：淡底 + 主题色描边 + 主题色图标/文字 + 「切换视图」标签。
-   模式切换是高频主操作，常亮强调与右侧普通工具钮拉开层次；
-   窄窗(≤900px)由 .toolbar-btn span 通用规则隐藏文字，只留图标+描边淡底。 */
-#btn-view-mode {
-  background-color: var(--accent-subtle);
-  border: 1px solid var(--accent-muted);
-  color: var(--accent-pressed);
-  gap: 5px;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-#btn-view-mode .mode-label {
-  font-weight: 500;
-}
-#btn-view-mode:hover {
-  background-color: var(--accent-muted);
-  border-color: var(--accent-hover);
-  color: var(--accent-pressed);
-}
-[data-theme="dark"] #btn-view-mode { color: var(--accent-hover); }
-[data-theme="dark"] #btn-view-mode:hover { color: var(--accent-hover); }
-/* 模式菜单项：图标 + 文字 + 选中对勾；悬停简介气泡仍按 .view-mode-tab 绑定 */
 .view-mode-tab {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border: none;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-secondary);
   cursor: pointer;
   font-size: calc(var(--ui-font-size) * 0.9231);
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   user-select: none;
+  white-space: nowrap;
   -webkit-app-region: no-drag;
 }
 
@@ -872,29 +859,25 @@ body {
 
 .view-mode-tab:hover {
   color: var(--text-primary);
-  background-color: var(--accent-subtle);
+  background-color: var(--bg-hover);
 }
 
-/* 当前模式：主题色淡底 + 主题色文字（有道云「分屏编辑」同款高亮语言），
-   右侧对勾进一步锁定「这是当前项」的语义 */
+/* 当前模式：胶囊（淡主题色底 + 主题色描边 + 主题色文字）——容器有外框，
+   选中胶囊再自带一层描边，双层边界在 34px 窄顶栏里仍一眼可辨 */
 .view-mode-tab.active {
-  background-color: var(--accent-muted);
+  background-color: var(--accent-subtle);
+  border-color: var(--accent-muted);
   color: var(--accent-pressed);
 }
 [data-theme="dark"] .view-mode-tab.active { color: var(--accent-hover); }
 
-/* 选中对勾：默认隐藏（占位保持文字不跳），选中态显示 */
-.view-mode-tab .mode-check {
-  width: 14px;
-  height: 14px;
-  margin-left: auto;
-  flex-shrink: 0;
-  opacity: 0;
-  transition: opacity 0.15s ease;
+/* 窄窗降级：≤920px 隐藏文字标签只留图标（同一套 DOM 两档 CSS，不做 JS 判断） */
+@media (max-width: 920px) {
+  .view-mode-tabs .mode-name { display: none; }
+  .view-mode-tab { padding: 5px 8px; gap: 0; }
 }
-.view-mode-tab.active .mode-check { opacity: 1; }
 
-/* beta 角标：只标第三项，做成小胶囊，不抢菜单文字视线 */
+/* beta 角标：只标第三项，做成小胶囊，不抢 tab 文字视线 */
 .view-mode-tab .beta-badge {
   padding: 0 4px;
   border-radius: 3px;
@@ -8316,7 +8299,8 @@ select option {
   .toolbar-btn span {
     display: none;
   }
-  /* .view-mode-tab 已改为下拉菜单项：菜单文字不能隐藏，也不需要胶囊内边距调整 */
+  /* .view-mode-tabs 的文字降级有自己的断点（≤920px，见 .view-mode-tab 节）：
+     tab 不是 .toolbar-btn，不适用上面的通用规则 */
 }
 
 @media (max-width: 700px) {
@@ -9069,6 +9053,9 @@ body li.CodeMirror-hint-active { background: var(--accent-color, #08f); color: #
 @media (max-width: 900px) {
   #active-document-title .doc-path { display: none; }
 }
+/* 路径段被截断（宽度不够显示全路径）时整段隐藏只留文件名：
+   悬停 title 仍有完整路径；由 toolbar.js _syncDocPathOverflow 按实际布局切换 */
+#active-document-title.path-overflow .doc-path { display: none; }
 .tab-bar-scroll { container-type: inline-size; }
 .tab-scroll-arrow.hidden { display: flex !important; visibility: hidden; pointer-events: none; }
 .tab.active { width: max-content; max-width: 100cqw; min-width: 0; }

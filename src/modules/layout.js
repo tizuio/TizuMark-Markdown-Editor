@@ -1170,7 +1170,7 @@
     // 用 data-tip-key 从 i18n 取文案（用户切语言时经 applyI18n 刷新）；
     // 不用原生 title —— 原生 title 延迟高、无法多行、样式不可控。
     initViewModeTooltips() {
-      const tabs = document.getElementById('view-mode-menu');
+      const tabs = document.getElementById('view-mode-tabs');
       if (!tabs || tabs.dataset.tipBound === '1') return;
       tabs.dataset.tipBound = '1';
       let tip = document.getElementById('view-mode-tip');

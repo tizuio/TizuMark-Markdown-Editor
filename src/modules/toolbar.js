@@ -119,6 +119,21 @@
           title.appendChild(pathEl);
         }
         title.title = path;
+        this._syncDocPathOverflow();
+      },
+      // 路径段显示策略（2026-12-27 用户要求）：优先显示全路径；宽度不够被截断
+      // （ellipsis 生效）时整段隐藏只留文件名，悬停经 title 仍能看到完整路径。
+      // 窗口缩放由 ResizeObserver（initDocumentChrome）触发 refreshDocumentTitle
+      // 重走此检查；jsdom 无布局（scrollWidth=0）视为未截断。
+      _syncDocPathOverflow() {
+        const title = document.getElementById('active-document-title');
+        if (!title) return;
+        const pathEl = title.querySelector('.doc-path');
+        if (!pathEl) { title.classList.remove('path-overflow'); return; }
+        // 之前隐藏过则先恢复显示再测量，避免拿 display:none 的 0 尺寸误判
+        title.classList.remove('path-overflow');
+        const truncated = pathEl.scrollWidth > pathEl.clientWidth + 1;
+        title.classList.toggle('path-overflow', truncated);
       },
       // 构造顶栏「未保存」徽章：独立成方法供 refreshDocumentTitle 与
       // refreshDocumentDirtyBadge（脏状态翻转时重建）共用
