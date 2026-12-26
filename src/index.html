@@ -394,6 +394,7 @@
         <button class="ecb-btn ecb-ignore" type="button"></button>
         <button class="ecb-btn ecb-reload-all" type="button"></button>
         <button class="ecb-btn ecb-ignore-all" type="button"></button>
+        <button class="ecb-btn ecb-auto" type="button"></button>
       </div>
     </div>
 
@@ -1206,6 +1207,14 @@
             <div id="set-preview-align"></div>
           </div>
           <div class="settings-row">
+            <label>表格长内容自动换行</label>
+            <label class="toggle"><input type="checkbox" id="set-table-wrap-long" checked><span class="toggle-slider"></span></label>
+            <p class="form-hint" id="setting-table-wrap-long-hint">
+              <svg class="hint-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M3 7h18" /><path d="M3 12h18" /><path d="M3 17h18" /></svg>
+              <span class="hint-text">开启后，表格里的长网址、行内代码和超长单词会在单元格内自动换行，避免单列把表格撑出横向滚动条。关闭则保持原样（宽表横向滚动）。</span>
+            </p>
+          </div>
+          <div class="settings-row">
             <label>正文边距</label>
             <div style="display:flex;align-items:center;gap:8px">
               <input type="range" id="set-preview-padding" min="16" max="800" step="4" value="32">
@@ -1286,6 +1295,14 @@
             <p class="form-hint" id="setting-clear-tabs-on-quit-hint">
               <svg class="hint-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M3 7h18" /><path d="M3 12h18" /><path d="M3 17h18" /></svg>
               <span class="hint-text">开启后，退出应用时不保存标签会话，下次启动总是空白。关闭则恢复上次关闭时的标签。未保存的文档仍会照常弹提示。</span>
+            </p>
+          </div>
+          <div class="settings-row">
+            <label>外部修改自动重新加载</label>
+            <label class="toggle"><input type="checkbox" id="set-auto-reload-external"><span class="toggle-slider"></span></label>
+            <p class="form-hint" id="setting-auto-reload-external-hint">
+              <svg class="hint-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M3 7h18" /><path d="M3 12h18" /><path d="M3 17h18" /></svg>
+              <span class="hint-text">开启后，文件在 TizuMark 之外被修改时自动重新加载并轻提示，不再弹出提示横幅。文件有未保存修改时仍会弹横幅确认，避免丢失内容。</span>
             </p>
           </div>
           <div class="settings-row">

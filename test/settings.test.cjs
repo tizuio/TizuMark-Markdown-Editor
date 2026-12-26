@@ -44,6 +44,10 @@ test('settings: defaultSettings 返回完整默认配置', async () => {
     assert.strictEqual(d.editorFont, '');
     assert.strictEqual(d.previewFont, '');
     assert.strictEqual(d.codeFont, '', 'codeFont 默认为空（跟随等宽默认）');
+    assert.strictEqual(d.autoReloadExternal, false,
+      '外部修改自动重载默认关（横幅确认是安全默认，2026-12-26）');
+    assert.strictEqual(d.tableWrapLong, true,
+      '表格长内容自动换行默认开（解决长网址/代码撑宽表格，2026-12-26）');
   } finally { cleanup(w); }
 });
 

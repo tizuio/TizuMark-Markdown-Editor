@@ -2931,6 +2931,18 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
 .preview-content th[align="center"], .preview-content td[align="center"] { text-align: center; }
 .preview-content th[align="right"], .preview-content td[align="right"] { text-align: right; }
 
+/* 表格长内容自动换行（设置项「表格长内容自动换行」，默认开，2026-12-26）：
+   横向拉宽的元凶是单元格内不可断行的内容（长网址/行内代码/超长无空格词）——
+   它们的 min/max-content 都是一整段宽度，把所在列撑到极宽，整表只能横向滚动。
+   overflow-wrap:anywhere 在这些内容里建立断行机会（正常中文/短词视觉完全不变），
+   表格在 max-width:100% 约束下可正常收窄，绝大多数表不再出横向滚动条。
+   类挂 body 与 #preview（applySettings，随导出 clone 进入导出文档同效）；
+   仅在 .table-wrap-long 作用域生效，关闭开关后完全回到上面的默认行为。 */
+.table-wrap-long .preview-content th,
+.table-wrap-long .preview-content td {
+  overflow-wrap: anywhere;
+}
+
 /* md2 表格解析错误块：语法错误时替代表格显示，文档其余部分照常渲染 */
 .preview-content .md2-error {
   border: 1px solid var(--border-color);
@@ -8402,6 +8414,15 @@ select option {
 .ecb-reload-all:hover {
   background: rgba(74, 144, 217, 0.08);
 }
+/* 「始终自动重载」：与重新加载同色系，加粗以示"持久生效"与单次操作的差别 */
+.ecb-auto {
+  border-color: var(--accent, #4a90d9);
+  color: var(--accent, #4a90d9);
+  font-weight: 600;
+}
+.ecb-auto:hover {
+  background: rgba(74, 144, 217, 0.08);
+}
 .fatal-error-bar {
   position: fixed;
   left: 0;
@@ -9059,6 +9080,32 @@ body li.CodeMirror-hint-active { background: var(--accent-color, #08f); color: #
 .statusbar { gap: 10px; padding: 2px 8px; flex-shrink: 0; min-height: 28px; }
 .statusbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
 #status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 状态栏绿色瞬时提示（自动重载等成功类信息）：呼吸绿点 + 绿字（2026-12-26 方案 D）。
+   ::before 画点、动画呼吸，setStatus 挂/摘 status-ok 类时点随之出现/消失，JS 零改动；
+   仍是底栏一行文字，不弹层。系统开启"减少动态效果"时停用呼吸动画。 */
+#status-text.status-ok {
+  color: var(--color-success, #16a34a);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#status-text.status-ok::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-success, #16a34a);
+  flex: none;
+  animation: status-breathe 1.6s ease-in-out infinite;
+}
+@keyframes status-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #status-text.status-ok::before { animation: none; }
+}
 .statusbar-right { flex-shrink: 0; white-space: nowrap; gap: 10px; }
 .files-panel-header { gap: 3px; }
 .sidebar-tabs {

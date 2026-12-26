@@ -239,6 +239,32 @@
         this.updateTabDisplay();
         this.updateExternalChangeBanner();
       },
+      // 自动重载轻提示：走底部状态栏——绿色瞬时强调（.status-ok）+ 精确到秒的时间戳，
+      // 5s 后自动回落「就绪」。仍不弹层、不挡内容；一轮 pass 至多一次调用，
+      // 多文件合并为一条「已自动重新加载 N 个文件」。
+      _notifyAutoReload(reloaded) {
+        const n = reloaded.length;
+        const time = new Date().toTimeString().slice(0, 8); // HH:MM:SS
+        const text = n === 1
+          ? this.t('autoReloadToast', { name: reloaded[0].name || '', time })
+          : this.t('autoReloadToastMulti', { n: String(n), time });
+        this.setStatus(text, { cls: 'status-ok', duration: 5000 });
+      },
+      // 始终自动重载（横幅快捷按钮）：开启全局设置 + 单键落盘 + 重载当前全部排队变更
+      async enableAutoReloadExternal() {
+        this.persistSettingsKey('autoReloadExternal', true);
+        const cb = document.getElementById('set-auto-reload-external');
+        if (cb) cb.checked = true;
+        const queue = this._externalQueue.slice();
+        for (const tab of queue) {
+          const i = this._externalQueue.indexOf(tab);
+          if (i !== -1) this._externalQueue.splice(i, 1);
+          await this.reloadTabFromDisk(tab);
+        }
+        this.updateTabDisplay();
+        this.updateExternalChangeBanner();
+        if (queue.length) this._notifyAutoReload(queue);
+      },
       renderExternalChangeBanner(tab) {
         const banner = document.getElementById('external-change-banner');
         if (!banner) return;
@@ -249,6 +275,7 @@
         banner.querySelector('.ecb-ignore').textContent = this.t('ecbIgnore');
         banner.querySelector('.ecb-reload-all').textContent = this.t('ecbReloadAll');
         banner.querySelector('.ecb-ignore-all').textContent = this.t('ecbIgnoreAll');
+        banner.querySelector('.ecb-auto').textContent = this.t('ecbAuto');
         banner.dataset.tabIndex = this.activeTabIndex;
         banner.classList.add('visible');
         this._externalBannerVisible = true;
@@ -279,9 +306,13 @@
           });
           banner.querySelector('.ecb-reload-all').addEventListener('click', () => this.reloadAllExternalChanges());
           banner.querySelector('.ecb-ignore-all').addEventListener('click', () => this.ignoreAllExternalChanges());
+          banner.querySelector('.ecb-auto').addEventListener('click', () => this.enableAutoReloadExternal());
         }
   
         const pass = async () => {
+          // 自动重载收集桶：一轮 pass 内全部重载完后合并发一条 toast（2026-12-26）。
+          // 条件 = 全局设置开启 且 tab 无未保存修改（脏 tab 仍走横幅确认，防静默丢内容）
+          const autoReload = [];
           for (const tab of this.tabs) {
             if (!tab.filePath) continue;
             let meta;
@@ -289,6 +320,7 @@
             catch (e) { meta = undefined; }
             if (meta === undefined) continue;
             if (!meta) {
+              // 文件被删除：不做自动重载（reloadTabFromDisk 会报 IO 错），仍弹横幅确认
               if (tab.fileMeta !== null && !tab.pendingExternalChange) this.enqueueExternalChange(tab);
               continue;
             }
@@ -297,9 +329,26 @@
               let disk = null;
               try { disk = await this.readFileNormalized(tab.filePath); } catch (e) { disk = null; }
               // 磁盘内容换行已归一化为 LF，savedContent 同为 LF，统一比较，避免 CRLF/CR 文件每次轮询误报"外部已修改"
-              if (disk !== null && disk !== tab.savedContent) this.enqueueExternalChange(tab);
+              if (disk !== null && disk !== tab.savedContent) {
+                if (this.settings && this.settings.autoReloadExternal && !tab.isModified) {
+                  autoReload.push(tab);
+                } else {
+                  this.enqueueExternalChange(tab);
+                }
+              }
               else tab.fileMeta = meta;
             }
+          }
+          // 自动重载：先重载再统一提示（一轮至多一条状态栏文字，不弹层）
+          if (autoReload.length) {
+            for (const tab of autoReload) {
+              await this.reloadTabFromDisk(tab);
+              const i = this._externalQueue.indexOf(tab);
+              if (i !== -1) this._externalQueue.splice(i, 1);
+            }
+            this.updateTabDisplay();
+            this.updateExternalChangeBanner();
+            this._notifyAutoReload(autoReload);
           }
         };
   
@@ -320,13 +369,18 @@
   
         window.addEventListener('focus', guardedPass);
       },
-      setStatus(text) {
+      setStatus(text, opts = {}) {
+        // opts.cls / opts.duration：可选强调样式与停留时长（如自动重载的绿色瞬时提示）。
+        // 先清掉上一条可能残留的强调类，避免被新文案"继承"旧样式。
+        this.statusText.classList.remove('status-ok');
         this.statusText.textContent = text;
+        if (opts.cls) this.statusText.classList.add(opts.cls);
         setTimeout(() => {
           if (this.statusText.textContent === text) {
             this.statusText.textContent = this.t('ready');
+            this.statusText.classList.remove('status-ok');
           }
-        }, 3000);
+        }, opts.duration || 3000);
       },
       // 选中字数统计（issue #119）：编辑器路径由 cursorActivity 驱动（editor-core），
       // 预览路径由 document selectionchange 驱动（_initSelectionCountListener）。

@@ -43,6 +43,12 @@
          skippedUpdateVersion: '',
          clearTabsOnQuit: false, // 退出应用时不保存标签会话，下次打开总是空白
           showAllFiles: false, // 文件树过滤：默认只列受支持格式（markdown/image/text），true 时显示目录内全部文件
+          // 外部修改自动重载：开启后轮询检测到磁盘变更且 tab 无未保存修改时直接静默重载（toast 轻提示），
+          // 不再弹提示横幅；脏 tab（isModified）仍弹横幅确认，避免静默丢用户编辑
+          autoReloadExternal: false,
+          // 表格长内容自动换行：开启后表格单元格允许长网址/行内代码/超长词断行（.table-wrap-long），
+          // 避免单列把表格撑出横向滚动条；关闭保持原行为（宽表横向滚动）
+          tableWrapLong: true,
           sidebarHidden: false,
           // 文件面板高度占比（0~1），分屏改造后用于还原上下比例
           filesPanelRatio: 0.5,
@@ -149,11 +155,18 @@
       // 需求（2026-08-06）：添加字体后字体列表立即保存，但编辑器/预览字体选择
       // 与是否应用仍由「应用/保存」决定。
       _persistCustomFontsOnly() {
+        this.persistSettingsKey('customFonts', this.settings.customFonts);
+      },
+      // 单键落盘：只把指定设置键写回 localStorage，其余未应用设置不受影响。
+      // 用于设置面板之外的即时生效入口（如外部变更横幅「始终自动重载」按钮），
+      // 避免面板打开时把面板内未应用的改动一起落盘。
+      persistSettingsKey(key, value) {
+        this.settings[key] = value;
         try {
           const raw = localStorage.getItem('tizumark-settings');
           const stored = raw ? this._validConfigObject(JSON.parse(raw)) : {};
           if (!stored) return;
-          stored.customFonts = this.settings.customFonts;
+          stored[key] = value;
           localStorage.setItem('tizumark-settings', JSON.stringify(stored));
         } catch {}
       },
@@ -188,6 +201,8 @@
         document.getElementById('set-extended-syntax').checked = s.extendedSyntax !== false;
         document.getElementById('set-show-tray-icon').checked = s.showTrayIcon !== false;
         document.getElementById('set-show-all-files').checked = s.showAllFiles === true;
+        document.getElementById('set-auto-reload-external').checked = s.autoReloadExternal === true;
+        document.getElementById('set-table-wrap-long').checked = s.tableWrapLong !== false;
         if (this._selects && this._selects.closeAction) this._selects.closeAction.setValue(s.closeAction || 'ask', true);
         if (this._selects && this._selects.pdfTocDepth) this._selects.pdfTocDepth.setValue(String(s.pdfTocMaxLevel || 6), true);
         if (this._selects && this._selects.imageInsertMode) this._selects.imageInsertMode.setValue(s.imageInsertMode || 'assets', true);
@@ -364,6 +379,10 @@
         });
         const ctoq = document.getElementById('set-clear-tabs-on-quit');
         if (ctoq) ctoq.addEventListener('change', (e) => { this.settings.clearTabsOnQuit = e.target.checked; });
+        const arEx = document.getElementById('set-auto-reload-external');
+        if (arEx) arEx.addEventListener('change', (e) => { this.settings.autoReloadExternal = e.target.checked; });
+        const twl = document.getElementById('set-table-wrap-long');
+        if (twl) twl.addEventListener('change', (e) => { this.settings.tableWrapLong = e.target.checked; });
         const tocEnabled = document.getElementById('set-pdf-toc-enabled');
         if (tocEnabled) tocEnabled.addEventListener('change', (e) => { this.settings.pdfTocEnabled = e.target.checked; });
         // 图片存储方式 / 路径：已从 radio 升级为自绘下拉（set-image-store-mode / set-image-asset-path-mode），
@@ -628,6 +647,12 @@
           document.body.classList.toggle(cls, cls === alignCls);
           this.preview.classList.toggle(cls, cls === alignCls);
         }
+        // 表格长内容自动换行（默认开）：类挂两处（与 previewAlign 同模式）——
+        //  body：命中实时预览与 wysiwyg 遮罩（遮罩节点自带 preview-content 类）
+        //  #preview：随导出 clone（preview.cloneNode 复制 class）进入导出文档，HTML/系统打印路径同效
+        const wrapLong = s.tableWrapLong !== false;
+        document.body.classList.toggle('table-wrap-long', wrapLong);
+        this.preview.classList.toggle('table-wrap-long', wrapLong);
         if (this._hljsCache) this._hljsCache.clear();
         await this.applyThemeMode();
         this.applyCustomBg();

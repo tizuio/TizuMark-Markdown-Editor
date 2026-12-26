@@ -46,3 +46,21 @@ test('阅读模式表格：WYSIWYG wrap 仍按 fit-content 收口，未放宽改
   assert.match(CSS, /\.wysiwyg-table-wrap \{[^}]*width: fit-content;[^}]*max-width: 100%;/,
     '.wysiwyg-table-wrap 必须保持 fit-content（所见即所得表格工具依赖表盒=网格宽）');
 });
+
+// ---- 表格长内容自动换行开关（2026-12-26：长网址/行内代码/超长词撑宽表格，横向滚动难浏览）----
+
+test('表格长内容自动换行：.table-wrap-long 作用域规则存在且允许断行', () => {
+  const m = CSS.match(
+    /\.table-wrap-long \.preview-content th,\s*\n\.table-wrap-long \.preview-content td\s*\{([\s\S]*?)\n\}/
+  );
+  assert.ok(m, 'styles.css 缺少 .table-wrap-long 作用域的 th/td 规则');
+  assert.match(m[1], /overflow-wrap:\s*anywhere\s*;/,
+    '必须用 overflow-wrap:anywhere 在长网址/代码/超长词内建立断行机会');
+});
+
+test('表格长内容自动换行：默认 th/td 规则不得直接带 overflow-wrap（开关关闭时行为不变）', () => {
+  const base = CSS.match(/\.preview-content th, \.preview-content td \{([\s\S]*?)\n\}/);
+  assert.ok(base, 'styles.css 找不到 .preview-content th, td 基础规则');
+  assert.doesNotMatch(base[1], /overflow-wrap/,
+    '默认规则不应无条件断行——换行必须限定在 .table-wrap-long 作用域内');
+});

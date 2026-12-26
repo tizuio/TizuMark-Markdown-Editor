@@ -142,6 +142,8 @@
         setRowLabel('set-pdf-toc-depth', t('pdfTocDepth'));
         setRowLabel('set-pdf-toc-enabled', t('pdfTocEnabled'));
         setRowLabel('set-clear-tabs-on-quit', t('clearTabsOnQuit'));
+        setRowLabel('set-auto-reload-external', t('autoReloadExternal'));
+        setRowLabel('set-table-wrap-long', t('tableWrapLong'));
         setRowLabel('set-show-tray-icon', t('showTrayIcon'));
         setRowLabel('set-show-all-files-label', t('showAllFiles'));
         setRowLabel('set-image-store-mode-label', t('imageSettingLabel'));
@@ -167,6 +169,10 @@
         if (softBreaksHint) softBreaksHint.textContent = t('softBreaksHint');
         const ctoqHint = document.querySelector('#setting-clear-tabs-on-quit-hint .hint-text');
         if (ctoqHint) ctoqHint.textContent = t('clearTabsOnQuitHint');
+        const arExHint = document.querySelector('#setting-auto-reload-external-hint .hint-text');
+        if (arExHint) arExHint.textContent = t('autoReloadExternalHint');
+        const twlHint = document.querySelector('#setting-table-wrap-long-hint .hint-text');
+        if (twlHint) twlHint.textContent = t('tableWrapLongHint');
         const extendedSyntaxHint = document.querySelector('#setting-extended-syntax-hint .hint-text');
         if (extendedSyntaxHint) extendedSyntaxHint.textContent = t('extendedSyntaxHint');
         const tabSizeHint = document.querySelector('#setting-tab-size-hint .hint-text');
