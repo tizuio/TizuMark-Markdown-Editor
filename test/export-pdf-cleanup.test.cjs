@@ -83,15 +83,21 @@ test('exportPDF: PrintToPdf 失败（PDF 被占用等）同样不建 iframe / �
     const toasts = [];
     ed.showToast = (msg, type) => toasts.push({ msg, type });
     const h = installHarness(w);
+    // issue #128：失败提示从 danger toast 改为结果弹框——覆盖 harness 默认 stub，记录调用
+    const dialogs = [];
+    ed.showExportResultDialog = async (ok, path, err) => { dialogs.push({ ok, path, err }); return 'cancel'; };
     try {
       await ed.exportPDF().catch(() => {});
       assert.strictEqual(h.iframes.length, 0, '失败路径不得回退建打印 iframe（2026-10-26 用户要求移除回退）');
       assert.strictEqual(w.document.title, 'TizuMark', '失败路径不得改写主窗口 title');
       assert.strictEqual(h.longTimers.length, 0, '失败路径不得残留 30s 级兜底定时器');
       assert.strictEqual(w.document.getElementById('tm-export-overlay'), null, '失败后遮罩应收尾');
-      // 2026-10-27：失败必须看得见——左下角状态栏易被忽略，必须同时弹 danger toast
-      assert.ok(toasts.some((t) => t.type === 'danger' && /失败|Failed/.test(t.msg)),
-        `PrintToPdf 失败必须弹 danger toast（实际：${JSON.stringify(toasts)}）`);
+      // 2026-10-27：失败必须看得见；issue #128 改为失败原因弹框（toast 退役）
+      assert.strictEqual(toasts.some((t) => t.type === 'danger'), false,
+        `PrintToPdf 失败不得再弹 danger toast（issue #128 改弹框；实际：${JSON.stringify(toasts)}）`);
+      const dlg = dialogs[dialogs.length - 1];
+      assert.ok(dlg && dlg.ok === false, 'PrintToPdf 失败必须弹失败结果弹框');
+      assert.match(String(dlg && dlg.err && dlg.err.message || ''), /被占用/, '弹框应携带失败原因');
     } finally { h.restore(); }
   });
 });

@@ -3,6 +3,7 @@
 // 与 preview-post / outline 模块的注入风格一致，降低改动爆炸半径。
 //   - showSaveDialog({ title, message, saveLabel, discardLabel, cancelLabel, t, doc }): Promise<'save'|'discard'|'cancel'>
 //   - showConfirmDialog({ title, message, action, warning, warningTone, t, showToast, doc }): Promise<boolean>
+//   - showExportResultDialog({ ok, path, reason, t, onOpenFolder, doc }): Promise<'open'|'cancel'>
 
 function showSaveDialog(opts) {
   const doc = opts.doc || document;
@@ -176,7 +177,72 @@ function showCloseDialog(opts) {
   });
 }
 
-const Dialogs = { showSaveDialog, showConfirmDialog, showCloseDialog };
+// 导出结果对话框（issue #128，2026-12-27）：替代导出成功/失败 toast。
+//   - 成功：标题「导出成功」+ 正文完整路径（可选中复制、长路径换行、悬停看全）+
+//     [取消] [打开所在文件夹(primary)]
+//   - 失败：标题「导出失败」+ 正文失败原因（超长换行）+ [取消]
+// 返回 Promise<'open' | 'cancel'>。打开动作由 opts.onOpenFolder(path) 注入
+// （misc-ui.js 包装层提供，内部含文件仍在原位的检查），dialogs 层不直接依赖 TauriApi
+// —— 浏览器调试 / 失败态 / 未注入回调时「打开所在文件夹」按钮自动隐藏。
+// path / reason 一律按纯文本渲染（与 showConfirmDialog 同一 XSS 口径）。
+// DOM 缺失（单测 buildDom 未造节点 / 异常环境）时立即 resolve('cancel')，不阻塞导出流程。
+function showExportResultDialog(opts) {
+  const doc = opts.doc || document;
+  const t = opts.t || ((k) => k);
+  return new Promise((resolve) => {
+    const dialog = doc.getElementById('export-result-dialog');
+    if (!dialog) { resolve('cancel'); return; }
+    const titleEl = doc.getElementById('export-result-title');
+    const pathEl = doc.getElementById('export-result-path');
+    const reasonEl = doc.getElementById('export-result-reason');
+    const openBtn = doc.getElementById('export-result-open');
+    const cancelBtn = doc.getElementById('export-result-cancel');
+    const closeBtn = doc.getElementById('export-result-close');
+
+    const ok = !!opts.ok;
+    const path = opts.path || '';
+    if (titleEl) titleEl.textContent = ok ? t('exportSuccess') : t('exportError');
+    if (ok) {
+      if (pathEl) { pathEl.textContent = path; pathEl.title = path; pathEl.classList.remove('hidden'); }
+      if (reasonEl) { reasonEl.textContent = ''; reasonEl.classList.add('hidden'); }
+    } else {
+      if (pathEl) { pathEl.textContent = ''; pathEl.title = ''; pathEl.classList.add('hidden'); }
+      if (reasonEl) { reasonEl.textContent = opts.reason || t('exportFailedNoReason'); reasonEl.classList.remove('hidden'); }
+    }
+    // 打开按钮只在「成功 + 拿得到路径 + 注入了打开回调」时出现
+    const canOpen = ok && !!path && typeof opts.onOpenFolder === 'function';
+    if (openBtn) {
+      openBtn.classList.toggle('hidden', !canOpen);
+      if (canOpen) openBtn.textContent = t('openContainingFolder');
+    }
+    if (cancelBtn) cancelBtn.textContent = t('cancel');
+    dialog.classList.remove('hidden');
+
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      dialog.classList.add('hidden');
+      if (openBtn) openBtn.removeEventListener('click', onOpen);
+      if (cancelBtn) cancelBtn.removeEventListener('click', onCancel);
+      if (closeBtn) closeBtn.removeEventListener('click', onCancel);
+      resolve(val);
+    };
+    const onOpen = () => {
+      finish('open');
+      // 打开动作在弹框关闭后执行（回调内部自带存在性检查与错误上报，不阻塞弹框关闭）
+      try { Promise.resolve(opts.onOpenFolder(path)).catch((e) => console.error('[export-result] open folder failed:', e)); }
+      catch (e) { console.error('[export-result] open folder failed:', e); }
+    };
+    const onCancel = () => finish('cancel');
+
+    if (openBtn) openBtn.addEventListener('click', onOpen);
+    if (cancelBtn) cancelBtn.addEventListener('click', onCancel);
+    if (closeBtn) closeBtn.addEventListener('click', onCancel);
+  });
+}
+
+const Dialogs = { showSaveDialog, showConfirmDialog, showCloseDialog, showExportResultDialog };
 
 // 浏览器：作为独立 <script> 加载，挂到全局 Dialogs
 if (typeof window !== 'undefined' && typeof module === 'undefined') {

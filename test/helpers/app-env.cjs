@@ -371,6 +371,13 @@ async function withEditor(optsOrFn, fn) {
     : optsOrFn;
   const { w } = await buildEnv(opts);
   const ed = await waitForEditor(w);
+  // 导出结果弹框（issue #128）默认 stub 为立即 cancel：弹框是真实 DOM 交互
+  // （Dialogs.showExportResultDialog 打开真实节点等按钮点击），流程类测试若真弹
+  // 会永远挂起。真实弹框行为由 dialogs.test.cjs 专项覆盖；需要断言弹框调用参数的
+  // 用例可在测试内自行覆盖此 stub。
+  if (ed && typeof ed.showExportResultDialog === 'function') {
+    ed.showExportResultDialog = async () => 'cancel';
+  }
   try {
     return await fn(w, ed);
   } finally {

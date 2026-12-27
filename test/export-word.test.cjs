@@ -253,7 +253,7 @@ test('exportWord: _computeTrimBounds 裁剪透明/背景色边距', async () => 
   });
 });
 
-test('exportWord: 导出成功后弹出成功提示 toast', async () => {
+test('exportWord: 导出成功后弹出结果弹框（路径 + 打开所在文件夹；issue #128）', async () => {
   await withEditor({ invokeImpl: (cmd, args) => {
     if (cmd === 'plugin:dialog|save') return '/tmp/out.docx';
     if (cmd === 'write_binary_file') return undefined;
@@ -265,17 +265,19 @@ test('exportWord: 导出成功后弹出成功提示 toast', async () => {
     ed.activeTab.filePath = '/docs/note.md';
     ed.activeTab.name = '我的笔记';
     w.editor.preview.innerHTML = '<h1>标题</h1><p>正文</p>';
+    // 覆盖 harness 默认 stub（立即 cancel）：记录弹框调用参数
+    const dialogs = [];
+    ed.showExportResultDialog = async (ok, path, err) => { dialogs.push({ ok, path, err }); return 'cancel'; };
 
     await ed.exportWord();
 
-    // 写入成功后应弹出绿色成功提示，文案为「导出成功」
-    const toast = w.document.querySelector('#toast-container .toast.success');
-    assert.ok(toast, '导出成功应弹出 success 类型 toast');
-    const toastText = (toast.querySelector('.toast-body') || toast).textContent;
-    assert.ok(
-      toastText === '导出成功' || toastText === 'Export successful',
-      '成功 toast 文案应为「导出成功」'
-    );
+    // issue #128：写入成功后不再弹 toast，改为结果弹框（成功态 + 真实导出路径）
+    assert.ok(!w.document.querySelector('#toast-container .toast.success'),
+      '导出成功不得再弹 success toast（issue #128 改弹框）');
+    assert.strictEqual(dialogs.length, 1, '导出成功应弹一次结果弹框');
+    assert.strictEqual(dialogs[0].ok, true, '弹框应为成功态');
+    assert.strictEqual(dialogs[0].path, '/tmp/out.docx', '弹框应携带真实导出路径');
+    assert.ok(dialogs[0].err == null, '成功态不携带失败原因');
   });
 });
 

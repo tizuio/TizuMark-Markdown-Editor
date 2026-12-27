@@ -237,7 +237,7 @@ test('长图：展开规则必须随 styleEl 进 SVG（SVG-as-image 是独立渲
   assert.match(body, /this\._exportExpandRules\(''\)/, '长图未生成 SVG 内展开 CSS');
 });
 
-test('导出 HTML：写盘成功后遮罩收尾弹「导出成功」toast（与 DOCX 同口径）', () => {
+test('导出 HTML：写盘成功后遮罩收尾弹结果弹框（成功路径+打开按钮；失败弹原因）', () => {
   // exportHTML 与 exportWord 之间夹着 docx 页面尺寸/回退等方法（各有自己的 finally），
   // 不能 lastIndexOf 整个切片——以 exportHTML 自己的 setStatus(exportedHTML) 为锚、
   // 取其后第一段 finally。
@@ -249,11 +249,14 @@ test('导出 HTML：写盘成功后遮罩收尾弹「导出成功」toast（与 
   assert.ok(fin, 'exportHTML finally 块定位失败');
   const finTxt = fin[0];
   assert.match(finTxt, /this\._hideExportOverlay\(\)/, 'HTML 遮罩未在 finally 收尾');
-  assert.match(finTxt, /if \(htmlExported\) this\.showToast\(this\.t\('exportSuccess'\), 'success'\)/,
-    'HTML 导出成功未弹 toast（用户不知道导出完没完成）');
-  // 顺序铁律（DOCX 注释）：先关遮罩再弹 toast，否则 toast 被遮罩盖住
-  assert.ok(finTxt.indexOf('this._hideExportOverlay()') < finTxt.indexOf('showToast'),
-    'toast 必须在遮罩关闭之后弹（否则被盖住）');
+  // issue #128：成功 toast → 结果弹框（成功显示路径 + 打开所在文件夹；失败显示原因）
+  assert.match(finTxt, /if \(htmlExported\) await this\.showExportResultDialog\(true, htmlPath\)/,
+    'HTML 导出成功未弹结果弹框');
+  assert.match(finTxt, /else if \(htmlPath && htmlExportErr\) await this\.showExportResultDialog\(false, htmlPath, htmlExportErr\)/,
+    'HTML 导出失败未弹失败原因弹框');
+  // 顺序铁律：先关遮罩再弹弹框，否则弹框被遮罩盖住
+  assert.ok(finTxt.indexOf('this._hideExportOverlay()') < finTxt.indexOf('showExportResultDialog'),
+    '结果弹框必须在遮罩关闭之后弹（否则被盖住）');
 });
 
 test('导出 PDF：白纸语义——打印态强制亮色外观 + 字面量 #fff 底色（修「页面背景是灰的」二轮反馈）', () => {
@@ -277,18 +280,77 @@ test('导出 PDF：白纸语义——打印态强制亮色外观 + 字面量 #ff
   assert.match(body,
     /html\.pdf-printing, html\.pdf-printing body, html\.pdf-printing \* \{ transition: none !important; \}/,
     '打印态未禁用 transition（PrintToPdf 会快照到渐变中的灰色页面底色）');
-  // 成功 toast：导出完成后先关遮罩再弹（与 HTML/DOCX 同口径）
-  assert.match(body, /if \(pdfExported\) this\.showToast\(this\.t\('exportSuccess'\), 'success'\)/,
-    'PDF 导出成功未弹「导出成功」toast');
+  // 结果弹框（issue #128）：导出完成后先关遮罩再弹（与 HTML/DOCX 同口径）；
+  // 主路径失败（capable 分支）记录 pdfExportErr，finally 统一弹失败原因
+  assert.match(body, /if \(pdfExported\) await this\.showExportResultDialog\(true, targetPath\)/,
+    'PDF 导出成功未弹结果弹框');
+  assert.match(body, /else if \(pdfExportErr\) await this\.showExportResultDialog\(false, targetPath, pdfExportErr\)/,
+    'PDF 主路径失败未弹失败原因弹框');
+  assert.match(body, /pdfExportErr = e;/, 'PDF 主路径失败未记录失败原因');
+  assert.ok(!/showToast\(msg, 'danger'\)/.test(body),
+    'PDF 失败不得再走 danger toast（issue #128 改弹框）');
 });
 
-test('长图：写盘成功后遮罩收尾弹「导出成功」toast（与 HTML/DOCX/PDF 同口径）', () => {
+test('长图：写盘成功后遮罩收尾弹结果弹框（成功路径+打开按钮；失败弹原因）', () => {
   const body = sliceFn('async exportImage() {', 'async exportPDF');
   assert.ok(body.includes('imgExported = true'), '长图写盘成功未置成功标记');
   const fin = body.slice(body.lastIndexOf('} finally {'));
   assert.match(fin, /this\._hideExportOverlay\(\)/, '长图遮罩未在 finally 收尾');
-  assert.match(fin, /if \(imgExported\) this\.showToast\(this\.t\('exportSuccess'\), 'success'\)/,
-    '长图导出成功未弹 toast（用户不知道导出完没完成）');
-  assert.ok(fin.indexOf('this._hideExportOverlay()') < fin.indexOf('showToast'),
-    'toast 必须在遮罩关闭之后弹（否则被盖住）');
+  // issue #128：成功 toast → 结果弹框（成功显示路径 + 打开所在文件夹；失败显示原因）
+  assert.match(fin, /if \(imgExported\) await this\.showExportResultDialog\(true, result\)/,
+    '长图导出成功未弹结果弹框');
+  assert.match(fin, /else if \(imgExportErr\) await this\.showExportResultDialog\(false, result, imgExportErr\)/,
+    '长图导出失败未弹失败原因弹框');
+  assert.ok(fin.indexOf('this._hideExportOverlay()') < fin.indexOf('showExportResultDialog'),
+    '结果弹框必须在遮罩关闭之后弹（否则被盖住）');
+});
+
+test('导出结果弹框接线（issue #128）：DOCX/另存为出口 + 打开回调 + 三语键 + DOM 结构', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const ROOT = require('./helpers/app-env.cjs').ROOT;
+  const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+
+  const exportJs = read('src/modules/export.js');
+  // DOCX 出口：成功弹框 + 失败原因弹框（用户在保存框取消 → exportPath 为空 → 不弹）
+  const word = exportJs.slice(exportJs.indexOf('async exportWord() {'), exportJs.indexOf('async exportImage() {'));
+  assert.match(word, /if \(exported\) \{\s*await this\.showExportResultDialog\(true, exportPath\);/,
+    'DOCX 导出成功未弹结果弹框');
+  assert.match(word, /else if \(exportPath && exportErr\) \{\s*await this\.showExportResultDialog\(false, exportPath, exportErr\);/,
+    'DOCX 导出失败未弹失败原因弹框（保存框取消不弹）');
+  assert.match(word, /exportErr = error;/, 'DOCX 外层 catch 未记录失败原因');
+  assert.match(word, /exportErr = docxErr;/, 'DOCX 主路径失败未记录原因（回退再失败时弹框要有原因）');
+
+  // 另存为出口（files.js）：成功/失败均弹框
+  const filesJs = read('src/modules/files.js');
+  assert.match(filesJs, /await this\.showExportResultDialog\(true, path\);/,
+    '另存为成功未弹结果弹框');
+  assert.match(filesJs, /if \(path \|\| picked\) await this\.showExportResultDialog\(false, path, error\);/,
+    '另存为失败未弹失败原因弹框（取消保存框不弹）');
+  // 打开回调：存在性检查 + openContainingFolder
+  assert.match(filesJs, /async _revealExportedFile\(path\) \{[\s\S]*?TauriApi\.fileMeta[\s\S]*?exportFileMoved[\s\S]*?openContainingFolder\(path, false\)/,
+    '_revealExportedFile 必须先查存在性再 openContainingFolder');
+
+  // misc-ui 包装：仅桌面端注入 onOpenFolder（浏览器调试隐藏打开按钮）
+  const miscUi = read('src/modules/misc-ui.js');
+  assert.match(miscUi, /canReveal \? \(p\) => this\._revealExportedFile\(p\) : null/,
+    '包装层必须按 Tauri 可用性分流 onOpenFolder');
+
+  // dialogs：弹框函数注册进 Dialogs 导出
+  const dialogsJs = read('src/modules/dialogs.js');
+  assert.match(dialogsJs, /\{ showSaveDialog, showConfirmDialog, showCloseDialog, showExportResultDialog \}/,
+    'showExportResultDialog 必须注册进 Dialogs 导出');
+
+  // DOM 结构：成功路径节点 + 失败原因节点 + 三按钮 + resize handle（拖缩放自动接入）
+  // 注意 DOM 顺序：footer 里 cancel 在 open 之前（与 confirm-dialog 同排布）
+  const html = read('src/index.html');
+  assert.match(html, /id="export-result-dialog"[\s\S]*?id="export-result-title"[\s\S]*?id="export-result-path"[\s\S]*?id="export-result-reason"[\s\S]*?id="export-result-cancel"[\s\S]*?id="export-result-open"[\s\S]*?dialog-resize-handle/,
+    'index.html 缺导出结果弹框结构');
+
+  // i18n 三语：新增键齐全（openContainingFolder/cancel 复用现有键）
+  const i18n = read('src/modules/i18n-data.js');
+  for (const key of ['exportFileMoved', 'exportFailedNoReason']) {
+    const n = i18n.split(key + ':').length - 1;
+    assert.ok(n >= 3, `i18n 键 ${key} 应三语齐全（当前 ${n} 处）`);
+  }
 });

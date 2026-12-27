@@ -2014,9 +2014,12 @@
       },
       async saveAsFile() {
         if (!this.activeTab) return;
+        // 提到 try 外：catch 的失败原因弹框需要引用实际写入路径（issue #128）
+        let picked = null;
+        let path = null;
         try {
           const tab = this.activeTab;
-          const picked = await dialogSave({
+          picked = await dialogSave({
             defaultPath: tab.filePath || `${tab.name}`,
             filters: [
               ...(tab.kind === 'mermaid'
@@ -2026,7 +2029,7 @@
             ]
           });
           if (!picked) return;
-          const path = await this.writeNewFileSafe(picked, tab.content);
+          path = await this.writeNewFileSafe(picked, tab.content);
 
           tab.filePath = path;
           tab.name = this.baseName(path);
@@ -2039,9 +2042,13 @@
           await this.updatePreview();
           if (path !== picked) this.showToast(this.t('nameAutoRenamed', { name: tab.name }), 'info');
           this.setStatus(`${this.t('savedAs')}: ${path}`);
+          // 另存为成功 → 导出结果弹框（路径 + 打开所在文件夹；issue #128 同口径）
+          await this.showExportResultDialog(true, path);
           this.saveSession();
         } catch (error) {
           this.setStatus(`${this.t('saveFailed')}: ${error}`);
+          // 另存为失败 → 失败原因弹框（与导出失败同口径；取消保存框不弹）
+          if (path || picked) await this.showExportResultDialog(false, path, error);
         }
       },
       async copyPath(path) {
@@ -2072,6 +2079,18 @@
         const tab = this.tabs[index];
         if (!tab.filePath) { this.setStatus(this.t('notSaved')); return; }
         await this.openContainingFolder(tab.filePath, false);
+      },
+      // 打开「导出产物」所在文件夹（issue #128，导出结果弹框的打开按钮回调）：
+      // 先查文件是否仍在原位（被移动/删除 → 明确提示，避免 explorer /select 静默失败），
+      // 再走 openContainingFolder（Rust reveal_in_folder 主路径 + shell.open 兜底）。
+      async _revealExportedFile(path) {
+        try {
+          if (TauriApi.isAvailable() && TauriApi.fileMeta) {
+            const meta = await TauriApi.fileMeta({ path });
+            if (!meta) this.showToast(this.t('exportFileMoved'), 'warning');
+          }
+        } catch (_e) { /* 存在性检查失败不阻塞打开目录 */ }
+        await this.openContainingFolder(path, false);
       },
       // 在系统文件管理器中「打开所在目录」：文件→打开父目录并选中文件，目录→打开并选中自身。
       // 主路径 = Rust reveal_in_folder 命令（直接 spawn 系统文件管理器，不受 shell 插件 scope 限制，最可靠，

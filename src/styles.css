@@ -6732,6 +6732,29 @@ body.tree-dragging {
 }
 .dialog-warning-icon { flex: none; font-size: calc(var(--ui-font-size) * 1.2308); line-height: 1.4; }
 
+/* 导出结果弹框（issue #128）：正文路径可选中复制，长路径/长原因自动换行并限高滚动 */
+.export-result-dialog .export-result-path {
+  margin: 0;
+  word-break: break-all;
+  line-height: 1.6;
+  font-size: calc(var(--ui-font-size) * 0.9231);
+  color: var(--text-secondary);
+  max-height: 132px;
+  overflow-y: auto;
+  user-select: text;
+  cursor: text;
+}
+.export-result-dialog #export-result-reason {
+  margin: 0;
+  line-height: 1.6;
+  font-size: calc(var(--ui-font-size) * 0.9231);
+  color: var(--text-primary);
+  max-height: 200px;
+  overflow-y: auto;
+  word-break: break-word;
+}
+.export-result-dialog .hidden { display: none; }
+
 .save-dialog {
   max-width: 380px;
 }

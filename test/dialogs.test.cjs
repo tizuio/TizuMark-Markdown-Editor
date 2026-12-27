@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { JSDOM } = require('jsdom');
-const { showSaveDialog, showConfirmDialog } = require('../src/modules/dialogs.js');
+const { showSaveDialog, showConfirmDialog, showExportResultDialog } = require('../src/modules/dialogs.js');
 
 function buildDom() {
   const dom = new JSDOM('<!DOCTYPE html><body></body>');
@@ -257,4 +257,118 @@ test('showConfirmDialog 标题栏 × 关闭 = 取消（返回 false 且复位）
   assert.ok(d.getElementById('confirm-dialog').classList.contains('hidden'), '× 关闭后弹框隐藏');
   assert.strictEqual(d.getElementById('confirm-dialog-warning-text').textContent, '',
     '× 关闭后警示文本应复位');
+});
+
+// ── 导出结果弹框（issue #128，2026-12-27）：成功→路径+打开所在文件夹；失败→原因 ──
+
+function buildExportDom(d) {
+  const dlg = d.createElement('div');
+  dlg.id = 'export-result-dialog';
+  dlg.className = 'dialog-overlay hidden';
+  d.body.appendChild(dlg);
+  const inner = d.createElement('div');
+  inner.innerHTML =
+    '<h2 id="export-result-title"></h2>' +
+    '<button class="dialog-close" id="export-result-close"></button>' +
+    '<p id="export-result-path" class="export-result-path" title=""></p>' +
+    '<p id="export-result-reason" class="hidden"></p>' +
+    '<button id="export-result-cancel" class="dialog-btn"></button>' +
+    '<button id="export-result-open" class="dialog-btn dialog-btn-primary hidden"></button>';
+  dlg.appendChild(inner);
+}
+
+test('showExportResultDialog 成功态：路径纯文本渲染 + title 全路径 + 打开按钮可见', async () => {
+  const { d } = buildDom();
+  buildExportDom(d);
+  const opened = [];
+  const p = showExportResultDialog({
+    ok: true, path: 'C://out//doc.html',
+    onOpenFolder: (path) => opened.push(path),
+    doc: d, t,
+  });
+  const dlg = d.getElementById('export-result-dialog');
+  assert.ok(!dlg.classList.contains('hidden'), '弹框应显示');
+  assert.strictEqual(d.getElementById('export-result-title').textContent, 'exportSuccess');
+  const pathEl = d.getElementById('export-result-path');
+  assert.strictEqual(pathEl.textContent, 'C://out//doc.html', '路径应按纯文本显示');
+  assert.strictEqual(pathEl.title, 'C://out//doc.html', '悬停 title 应保留完整路径');
+  assert.strictEqual(pathEl.innerHTML, 'C://out//doc.html', '路径不得按 HTML 解析（XSS 口径与确认框一致）');
+  assert.ok(!d.getElementById('export-result-open').classList.contains('hidden'),
+    '成功态 + 有回调 → 打开按钮应可见');
+  assert.ok(d.getElementById('export-result-reason').classList.contains('hidden'),
+    '成功态不显示原因区');
+
+  d.getElementById('export-result-open').click();
+  const r = await p;
+  assert.strictEqual(r, 'open', '点击打开应 resolve open');
+  assert.deepStrictEqual(opened, ['C://out//doc.html'], '应把完整路径传给打开回调');
+  assert.ok(dlg.classList.contains('hidden'), '打开后弹框应关闭');
+});
+
+test('showExportResultDialog 成功态点取消返回 cancel，不触发打开回调', async () => {
+  const { d } = buildDom();
+  buildExportDom(d);
+  let opened = 0;
+  const p = showExportResultDialog({ ok: true, path: 'a.md', onOpenFolder: () => opened++, doc: d, t });
+  d.getElementById('export-result-cancel').click();
+  const r = await p;
+  assert.strictEqual(r, 'cancel');
+  assert.strictEqual(opened, 0, '取消不得触发打开回调');
+  assert.ok(d.getElementById('export-result-dialog').classList.contains('hidden'));
+});
+
+test('showExportResultDialog 失败态：显示原因 + 打开按钮隐藏；× 关闭 = cancel', async () => {
+  const { d } = buildDom();
+  buildExportDom(d);
+  const p = showExportResultDialog({
+    ok: false, path: 'C://x//a.pdf', reason: 'EPERM: 文件被占用',
+    onOpenFolder: () => {}, doc: d, t,
+  });
+  const dlg = d.getElementById('export-result-dialog');
+  assert.strictEqual(d.getElementById('export-result-title').textContent, 'exportError');
+  assert.ok(d.getElementById('export-result-path').classList.contains('hidden'),
+    '失败态隐藏路径区');
+  assert.strictEqual(d.getElementById('export-result-reason').textContent, 'EPERM: 文件被占用',
+    '失败态显示失败原因');
+  assert.ok(d.getElementById('export-result-open').classList.contains('hidden'),
+    '失败态不得显示「打开所在文件夹」');
+  d.getElementById('export-result-close').click();
+  assert.strictEqual(await p, 'cancel', '× 关闭应返回 cancel');
+  assert.ok(dlg.classList.contains('hidden'));
+});
+
+test('showExportResultDialog 失败态无原因时回退兜底文案；成功无回调/无路径时隐藏打开按钮', async () => {
+  const { d } = buildDom();
+  buildExportDom(d);
+  const p1 = showExportResultDialog({ ok: false, doc: d, t });
+  assert.strictEqual(d.getElementById('export-result-reason').textContent, 'exportFailedNoReason',
+    '无 reason 时应显示兜底文案键');
+  d.getElementById('export-result-cancel').click();
+  await p1;
+
+  const p2 = showExportResultDialog({ ok: true, path: 'a.md', doc: d, t }); // 无 onOpenFolder
+  assert.ok(d.getElementById('export-result-open').classList.contains('hidden'),
+    '未注入打开回调（浏览器调试）→ 打开按钮应隐藏');
+  d.getElementById('export-result-cancel').click();
+  await p2;
+});
+
+test('showExportResultDialog DOM 缺失时立即 resolve cancel（不阻塞导出流程）', async () => {
+  const { d } = buildDom(); // buildDom 未造 export-result 节点
+  const r = await showExportResultDialog({ ok: true, path: 'a.md', doc: d, t });
+  assert.strictEqual(r, 'cancel');
+});
+
+test('showExportResultDialog path 含恶意 HTML 不执行（XSS，与确认框同口径）', async () => {
+  const { d } = buildDom();
+  buildExportDom(d);
+  const win = d.defaultView;
+  let fired = false;
+  const p = showExportResultDialog({
+    ok: true, path: '<img src=x onerror="window.__xss=true">',
+    onOpenFolder: () => {}, doc: d, t,
+  });
+  d.getElementById('export-result-cancel').click();
+  await p;
+  assert.ok(!win.__xss, 'path 中的 onerror 不得执行');
 });

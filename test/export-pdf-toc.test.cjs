@@ -20,7 +20,12 @@ const pdfSaveInvoke = (cmd) => (cmd === 'plugin:dialog|save' ? '/tmp/out.pdf' : 
 async function makeEnv() {
   const { w, getInitErr } = await buildEnv({ invokeImpl: pdfSaveInvoke, captureInitErr: true });
   await delay(300); // 等模块装配与编辑器初始化
-  return { w, ed: w.editor, getInitErr };
+  const ed = w.editor;
+  // 导出结果弹框（issue #128）stub：真实弹框是 DOM 交互会挂起等待（见 app-env.cjs withEditor 同款注释）
+  if (ed && typeof ed.showExportResultDialog === 'function') {
+    ed.showExportResultDialog = async () => 'cancel';
+  }
+  return { w, ed, getInitErr };
 }
 
 // 在指定根下建 DOM 标题；labelHtml 为标题内容（innerHTML）
@@ -173,13 +178,18 @@ test('toc-wiring: CDP 不可用（viaCdp:false）→ 目录页移除后回退单
     };
     const toasts = [];
     ed.showToast = (msg, type) => toasts.push({ msg, type });
+    // issue #128：成功提示从 toast 改为结果弹框——覆盖 stub 记录调用
+    const resultDialogs = [];
+    ed.showExportResultDialog = async (ok, path, err) => { resultDialogs.push({ ok, path, err }); return 'cancel'; };
     await ed.exportPDF();
     assert.strictEqual(calls.length, 2, '第一遍 outlineOnly 探测 + 第二遍回退落盘');
     assert.strictEqual(calls[0].options.outlineOnly, true);
     assert.strictEqual(calls[0].hasToc, true, '第一遍打印态里有目录页');
     assert.strictEqual(calls[1].hasToc, false, '回退前目录页已移除（老运行时不出半成品）');
     assert.strictEqual(calls[1].options.outlineOnly, undefined);
-    assert.ok(toasts.some((t) => t.type === 'success'), '回退路径导出仍算成功');
+    assert.ok(resultDialogs.length === 1 && resultDialogs[0].ok === true,
+      '回退路径导出仍算成功 → 应弹成功结果弹框（issue #128）');
+    assert.ok(!toasts.some((t) => t.type === 'success'), '成功 toast 已退役，不得再弹');
   } finally { cleanup(w); }
 });
 

@@ -642,6 +642,20 @@
           doc: document,
         });
       },
+      // 导出结果弹框（issue #128）：成功 → 路径 + [取消][打开所在文件夹]；失败 → 原因 + [取消]。
+      // onOpenFolder 仅桌面端注入（内部走 _revealExportedFile：存在性检查 + openContainingFolder）；
+      // 浏览器调试不注入 → 弹框自动隐藏「打开所在文件夹」按钮。
+      async showExportResultDialog(ok, path, err = null) {
+        const canReveal = typeof TauriApi !== 'undefined' && TauriApi.isAvailable && TauriApi.isAvailable();
+        return Dialogs.showExportResultDialog({
+          ok,
+          path,
+          reason: err ? (err && err.message ? err.message : String(err)) : '',
+          t: (k, p) => this.t(k, p),
+          onOpenFolder: canReveal ? (p) => this._revealExportedFile(p) : null,
+          doc: document,
+        });
+      },
       initInsertDialogs() {
         // Insert Link dialog
         // 协议下拉（2026-12-16 用户要求）：http/https 前缀做成下拉框，输入框只填域名/IP/路径。

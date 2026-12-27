@@ -939,6 +939,28 @@
     </div>
   </div>
 
+  <!-- 导出结果对话框（issue #128）：成功 → 完整路径 + [取消][打开所在文件夹]；失败 → 失败原因 + [取消]。
+       按钮文案由 Dialogs.showExportResultDialog 按 i18n 动态写入（openContainingFolder / cancel），
+       故不挂 data-i18n；「打开所在文件夹」默认隐藏（失败态/浏览器调试/无回调时保持隐藏）。
+       拖动/缩放由 dialog-drag-resize.js 遍历 .dialog-overlay 自动接入。 -->
+  <div id="export-result-dialog" class="dialog-overlay hidden" role="dialog" aria-modal="true">
+    <div class="dialog confirm-dialog export-result-dialog">
+      <div class="dialog-header">
+        <h2 id="export-result-title">导出成功</h2>
+        <button class="dialog-close" id="export-result-close" aria-label="关闭">&times;</button>
+      </div>
+      <div class="dialog-content">
+        <p id="export-result-path" class="export-result-path" title=""></p>
+        <p id="export-result-reason" style="white-space: pre-line;" class="hidden"></p>
+      </div>
+      <div class="dialog-footer">
+        <button id="export-result-cancel" class="dialog-btn">取消</button>
+        <button id="export-result-open" class="dialog-btn dialog-btn-primary hidden">打开所在文件夹</button>
+      </div>
+      <div class="dialog-resize-handle" aria-hidden="true"></div>
+    </div>
+  </div>
+
   <!-- 关闭窗口确认对话框 -->
   <div id="close-confirm-dialog" class="dialog-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="close-dialog-title">
     <div class="dialog close-confirm-dialog">

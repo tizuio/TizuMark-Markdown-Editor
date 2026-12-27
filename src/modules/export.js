@@ -1010,6 +1010,9 @@
         if (!this.activeTab) return;
         let overlayOn = false;
         let htmlExported = false;
+        // 结果弹框（issue #128）需要：路径 + 失败原因（catch 作用域拿不到 try 内的 const path）
+        let htmlPath = null;
+        let htmlExportErr = null;
         try {
           const path = await dialogSave({
             defaultPath: this.activeTab.filePath
@@ -1018,6 +1021,7 @@
             filters: [{ name: 'HTML', extensions: ['html'] }]
           });
           if (!path) return;
+          htmlPath = path;
   
           overlayOn = true;
           this._showExportOverlay(this.t('exportingHTML'));
@@ -1109,12 +1113,13 @@
           htmlExported = true;
         } catch (error) {
           this.setStatus(`${this.t('exportFailed')}: ${error}`);
+          htmlExportErr = error;
         } finally {
           if (overlayOn) this._hideExportOverlay();
-          // 2026-10-26 用户反馈：HTML 导出遮罩结束后没有任何成功提示，不知道完没完成。
-          // 与 DOCX 同口径（export.js「导出真正完成后再弹成功提示；先关遮罩，确保 toast
-          // 不被遮住」）——写入文件成功才弹，失败只走 setStatus 错误态。
-          if (htmlExported) this.showToast(this.t('exportSuccess'), 'success');
+          // 导出结果弹框（issue #128）：成功 → 路径 + 打开所在文件夹；失败 → 原因。
+          // 替代原成功 toast（2026-10-26 的「无提示」反馈由此接管）。
+          if (htmlExported) await this.showExportResultDialog(true, htmlPath);
+          else if (htmlPath && htmlExportErr) await this.showExportResultDialog(false, htmlPath, htmlExportErr);
           this._leaveLightExport();
         }
       },
@@ -1350,6 +1355,7 @@
         let overlayDone = false;
         let exported = false;
         let exportPath = null;   // 提到外层：catch 里要写诊断文件（真机拿不到 console）
+        let exportErr = null;    // 结果弹框（issue #128）失败原因：外层 catch / 主路径 docxErr
         const hideOverlay = () => {
           if (overlayDone) return;
           overlayDone = true;
@@ -1478,6 +1484,7 @@
             } catch (docxErr) {
               // 明确暴露主路径失败原因（之前静默降级，公式/图片全废却看不出为什么）。
               console.error('[export] docx 主路径失败，降级 html-docx：', docxErr);
+              exportErr = docxErr;
               this.setStatus(`${this.t('exportError')}: docx ${docxErr && docxErr.message ? docxErr.message : docxErr}`);
               // 写诊断文件到 docx 同目录，便于用户反馈精准定位（真机上拿不到 console）。
               try {
@@ -1510,6 +1517,7 @@
         } catch (error) {
           clearTimeout(watchdog);
           console.error('exportWord error:', error);
+          exportErr = error;
           const msg = error && error.message ? error.message : String(error);
           // 浏览器直接打开 dev-server 页面（无 Tauri 运行时）时 dialogSave 必然抛错，
           // 这条最容易被误读成「导出功能坏了」，给一句能直接照做的提示。
@@ -1560,9 +1568,12 @@
             }
           }
           hideOverlay();
-          // 导出真正完成后（写入文件成功）再弹成功提示；先关遮罩，确保 toast 不被遮住。
+          // 导出结果弹框（issue #128）：成功 → 路径 + 打开所在文件夹；失败 → 原因
+          //（用户在保存框取消（exportPath 为空）不弹）。替代原成功 toast。
           if (exported) {
-            this.showToast(this.t('exportSuccess'), 'success');
+            await this.showExportResultDialog(true, exportPath);
+          } else if (exportPath && exportErr) {
+            await this.showExportResultDialog(false, exportPath, exportErr);
           }
           this._leaveLightExport();
         }
@@ -1642,6 +1653,7 @@
         let host = null;
         let expandStyle = null;
         let imgExported = false;
+        let imgExportErr = null;  // 结果弹框（issue #128）失败原因
         try {
           overlayOn = true;
           this._showExportOverlay(this.t('generatingImg'));
@@ -1772,14 +1784,16 @@
           this.setStatus(`${this.t('exportedImg')}: ${result}`);
         } catch (error) {
           this.setStatus(`${this.t('exportFailed')}: ${error}`);
+          imgExportErr = error;
           console.error('[exportImage]', error);
         } finally {
           if (expandStyle && expandStyle.parentNode) expandStyle.parentNode.removeChild(expandStyle);
           if (host && host.parentNode) host.parentNode.removeChild(host);
           if (overlayOn) this._hideExportOverlay();
-          // 2026-10-26 用户反馈：长图导出完成后没有任何成功提示。与 HTML/DOCX/PDF 同口径：
-          // 先关遮罩再弹 toast，且只在写盘成功后弹。
-          if (imgExported) this.showToast(this.t('exportSuccess'), 'success');
+          // 导出结果弹框（issue #128）：成功 → 路径 + 打开所在文件夹；失败 → 原因。
+          // 替代原成功 toast（result 在 try 外声明，finally 可直接用）。
+          if (imgExported) await this.showExportResultDialog(true, result);
+          else if (imgExportErr) await this.showExportResultDialog(false, result, imgExportErr);
           this._leaveLightExport();
         }
       },
@@ -1902,6 +1916,7 @@
         let savedColorScheme = null;
         let savedHljsHref = null;
         let pdfExported = false;
+        let pdfExportErr = null;  // 结果弹框（issue #128）失败原因：capable 主路径失败时记录
         let handedOverToPrint = false;
         const escapedTitle = safeBaseName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         // capable 已在确认框前检测（见方法开头）。
@@ -2099,7 +2114,8 @@
             // 用户反馈"导出没有成功提示"实际是因为失败只落在状态栏）
             const msg = `${this.t('exportFailed')}: ${e && e.message ? e.message : e}`;
             this.setStatus(msg);
-            this.showToast(msg, 'danger');
+            // 失败弹框延后到 finally（遮罩先关再弹，否则弹框被遮罩盖住），此处只记录原因
+            pdfExportErr = e;
           } else {
             // 极旧 WebView2 运行时（无 ICoreWebView2_7::PrintToPdf）：按用户指示回退
             // 系统打印，功能不丢。回退路径自行管理遮罩（afterprint/30s 收尾时隐藏）。
@@ -2112,7 +2128,9 @@
               console.error('exportPDF fallback error:', e2);
               const fbMsg = `${this.t('exportFailed')}: ${e2 && e2.message ? e2.message : e2}`;
               this.setStatus(fbMsg);
-              this.showToast(fbMsg, 'danger');
+              // 回退路径已自行关遮罩（handedOverToPrint=true，finally 不再管），
+              // 失败弹框此处直接弹（无真实落盘路径，传 null 只显示原因）
+              await this.showExportResultDialog(false, null, e2);
               this._hideExportOverlay();
             }
           }
@@ -2136,10 +2154,12 @@
           if (expandStyle && expandStyle.parentNode) expandStyle.parentNode.removeChild(expandStyle);
           if (printRoot && printRoot.parentNode) printRoot.parentNode.removeChild(printRoot);
           if (!handedOverToPrint) {
-            // 先关遮罩再弹成功提示（DOCX/HTML 同口径：toast 不能被遮罩盖住）。
+            // 先关遮罩再弹结果弹框（DOCX/HTML 同口径：弹框不能被遮罩盖住）。
             // 回退路径的完成时机在系统打印对话框关闭后（afterprint），遮罩由其自管。
             this._hideExportOverlay();
-            if (pdfExported) this.showToast(this.t('exportSuccess'), 'success');
+            // 结果弹框（issue #128）：成功 → 路径 + 打开所在文件夹；主路径失败 → 原因
+            if (pdfExported) await this.showExportResultDialog(true, targetPath);
+            else if (pdfExportErr) await this.showExportResultDialog(false, targetPath, pdfExportErr);
           }
         }
       },

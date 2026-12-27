@@ -7,6 +7,10 @@ const { buildEnv, cleanup, delay, waitForEditor } = require('./helpers/app-env.c
 async function makeEnv(invokeImpl) {
   const { w, tauriListeners } = await buildEnv({ captureInitErr: true, invokeImpl });
   const ed = await waitForEditor(w);
+  // 导出结果弹框（issue #128）stub：真实弹框是 DOM 交互会挂起等待（见 app-env.cjs withEditor 同款注释）
+  if (ed && typeof ed.showExportResultDialog === 'function') {
+    ed.showExportResultDialog = async () => 'cancel';
+  }
   return { w, ed, listeners: tauriListeners };
 }
 
