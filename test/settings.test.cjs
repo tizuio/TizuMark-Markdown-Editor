@@ -1491,18 +1491,19 @@ test('settings: 正文边距 i18n 词条三语齐备 + 标签接线（issue #112
   assert.match(i18n, /setRowLabel\('set-preview-padding', t\('previewPadding'\)\)/, 'applyLanguage 应接线 set-preview-padding 标签');
 });
 
-test('settings: 标题栏加高与菜单边距接线（issue #112）', () => {
+test('settings: 标题栏高度口径（issue #112 加高 38px；2026-12-27 收窄至 32px）', () => {
   const fs = require('fs');
   const path = require('path');
   const css = fs.readFileSync(path.join(require('./helpers/app-env.cjs').ROOT, 'src', 'styles.css'), 'utf8');
   const toolbar = /\.toolbar \{[^}]*\}/.exec(css);
   assert.ok(toolbar, '应存在 .toolbar 规则');
   assert.match(toolbar[0], /padding:\s*0 12px/, '工具栏左右内边距应从 8px 加到 12px（菜单离边界更远）');
-  assert.match(toolbar[0], /height:\s*38px/, '工具栏高度应加到 38px');
-  assert.match(toolbar[0], /min-height:\s*38px/, '工具栏 min-height 同步 38px');
-  assert.match(toolbar[0], /max-height:\s*38px/, '工具栏 max-height 同步 38px');
+  // issue #112 曾加高到 38px，顶栏收窄两轮后定为 32px（38 → 34 → 32）
+  assert.match(toolbar[0], /height:\s*32px/, '工具栏高度应为 32px');
+  assert.match(toolbar[0], /min-height:\s*32px/, '工具栏 min-height 同步 32px');
+  assert.match(toolbar[0], /max-height:\s*32px/, '工具栏 max-height 同步 32px');
   const wb = /\.window-btn \{[^}]*\}/.exec(css);
-  assert.ok(wb && /height:\s*38px/.test(wb[0]), '窗口控制按钮高度应同步 38px');
+  assert.ok(wb && /height:\s*32px/.test(wb[0]), '窗口控制按钮高度应同步 32px');
   const di = /\.dropdown-item \{[^}]*\}/.exec(css);
   assert.ok(di && /padding:\s*8px 16px/.test(di[0]), '下拉菜单项内边距应加到 8px 16px');
 });
