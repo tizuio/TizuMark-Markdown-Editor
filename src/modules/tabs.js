@@ -517,13 +517,11 @@
       _floatTab(e) {
         const ds = this._dragState;
         if (!ds || !ds.el || !ds.dragRect || ds.floating) return;
-        // FLIP 基准：fixed 生效前其余标签与 + 按钮的位置
+        // FLIP 基准：fixed 生效前其余标签的位置（+ 按钮已固定在滚动区外，不参与位移）
         ds.flipBase = [];
         document.querySelectorAll('.tab').forEach(t => {
           if (t !== ds.el) ds.flipBase.push({ el: t, left: t.getBoundingClientRect().left });
         });
-        const addBtn = document.getElementById('btn-add-tab');
-        if (addBtn) ds.flipBase.push({ el: addBtn, left: addBtn.getBoundingClientRect().left });
         ds.floating = true;
         ds.el.style.transform = '';
         ds.el.style.position = 'fixed';
@@ -608,11 +606,11 @@
         return true;
       },
       // 空位预览（2026-12-17 统一模型）：P != null 时在剩余序列 rank>=P 处开一个
-      // gapW 宽的空位，其后标签 translateX(+gapW) 丝滑让位（CSS drag-active 过渡）、
-      // + 按钮同步右移；P == null（移出标签栏带）时空位合拢。位移相对「被拖标签
+      // gapW 宽的空位，其后标签 translateX(+gapW) 丝滑让位（CSS drag-active 过渡）；
+      // P == null（移出标签栏带）时空位合拢。位移相对「被拖标签
       // 已浮动、槽位闭合」的布局而言，栏内拖动与撕离回栏共用同一口径。
       // P 与 mouseup 的 reorderTab(from, P) 完全同源（_tabInsertPos），保证松手时
-      // 标签正好落进预览空位、无跳动。
+      // 标签正好落进预览空位、无跳动。（+ 按钮固定在滚动区外，不参与空位位移）
       _updateGapPreview(P) {
         const ds = this._dragState;
         if (!ds || !ds.dragRect) return;
@@ -628,8 +626,6 @@
           const rank = idx < ds.from ? idx : idx - 1;
           apply(t, P != null && rank >= P ? gapW : 0);
         });
-        const addBtn = document.getElementById('btn-add-tab');
-        if (addBtn) apply(addBtn, P != null ? gapW : 0);
       },
       // 落点 FLIP：松手后从浮动位置滑到最终槽位（重排后落进空位与原地弹回共用）
       _flipLand(el, fromLeft) {
@@ -656,9 +652,7 @@
           t.style.left = '';
           t.style.top = '';
         });
-        // + 按钮参与空位预览位移（非 .tab），同样要清
-        const addBtn = document.getElementById('btn-add-tab');
-        if (addBtn) addBtn.style.transform = '';
+        // + 按钮固定在滚动区外（不参与拖拽位移），无需清理
         // 落点虚线框隐藏（元素常驻复用，只摘 active）
         const ph = document.getElementById('tab-drop-placeholder');
         if (ph) ph.classList.remove('active');
@@ -874,8 +868,7 @@
       },
       updateTabBar() {
         const tabBar = document.getElementById('tab-bar');
-        const addBtn = document.getElementById('btn-add-tab');
-  
+
         const fragment = document.createDocumentFragment();
   
         this.tabs.forEach((tab, i) => {
@@ -943,7 +936,6 @@
         });
   
         tabBar.replaceChildren(fragment);
-        if (addBtn) tabBar.appendChild(addBtn);
         // Refresh scroll arrows after tabs change
         if (this.updateTabScrollArrows) this.updateTabScrollArrows();
         this.refreshDocumentChrome?.(true);

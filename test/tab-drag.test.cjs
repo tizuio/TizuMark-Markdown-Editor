@@ -54,7 +54,7 @@ const harnessFn = function () {
   const ids = [...new Set([...src.matchAll(/getElementById\('([^']+)'\)/g)].map(m => m[1]))];
   // 另有两个工具栏按钮来自 toolbarDropdowns 数组变量（非 getElementById 字面量），需显式补齐
   // （视图模式 2026-12-26 已从下拉改为常驻三 tab，不再走 toolbarDropdowns 通道）
-  const extraIds = ['btn-file', 'btn-help'];
+  const extraIds = ['btn-file', 'btn-help', 'btn-add-tab'];
   [...ids, ...extraIds].forEach(id => {
     if (document.getElementById(id)) return;
     const el = document.createElement('div');
@@ -78,6 +78,10 @@ const harnessFn = function () {
       dd.appendChild(btn);
     }
   });
+  // + 按钮已固定在滚动区外（2026-12-28 方案 A）：DOM 结构上直挂 .tab-bar-wrapper
+  const addBtnEl = document.getElementById('btn-add-tab');
+  const addWrapEl = document.querySelector('.tab-bar-wrapper');
+  if (addBtnEl && addWrapEl && addBtnEl.parentElement !== addWrapEl) addWrapEl.appendChild(addBtnEl);
 
   let initOk = true;
   try { ed.initEventListeners(); } catch (e) { initOk = false; }
@@ -147,8 +151,10 @@ const harnessFn = function () {
   results.push(['激活后空位预览：B/C 挤开 gapW（P=0）',
     b0 && b0.style.transform === 'translateX(200px)' && c0 && c0.style.transform === 'translateX(200px)',
     'B=' + (b0 && b0.style.transform) + ' C=' + (c0 && c0.style.transform)]);
-  results.push(['空位预览：+ 按钮同步右移 gapW',
-    document.getElementById('btn-add-tab').style.transform === 'translateX(200px)']);
+  results.push(['+ 按钮固定在滚动区外（DOM 直挂 wrapper，不随标签滚动）',
+    document.getElementById('btn-add-tab').parentElement.classList.contains('tab-bar-wrapper')]);
+  results.push(['空位预览：+ 按钮固定不参与位移（transform 保持空）',
+    document.getElementById('btn-add-tab').style.transform === '']);
   results.push(['drag-active 过渡作用域已挂', document.getElementById('tab-bar').classList.contains('drag-active')]);
   // 落点虚线框占位（2026-12-17 用户要求）：P=0 时挂在第一个剩余槽位左缘
   // （jsdom stub 闭槽基准：index1 槽位 left=200），宽 = gapW，不参与布局
@@ -312,7 +318,8 @@ const NAMES = [
   '抓取偏移正确（left = clientX - grabDX = 10）',
   '被拖标签命中穿透（pointer-events:none）',
   '激活后空位预览：B/C 挤开 gapW（P=0）',
-  '空位预览：+ 按钮同步右移 gapW',
+  '+ 按钮固定在滚动区外（DOM 直挂 wrapper，不随标签滚动）',
+  '空位预览：+ 按钮固定不参与位移（transform 保持空）',
   'drag-active 过渡作用域已挂',
   '虚线框占位出现且激活（P=0）',
   '虚线框占位宽 = gapW（200px）',

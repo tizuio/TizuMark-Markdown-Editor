@@ -1487,7 +1487,8 @@ body {
   flex-shrink: 0;
   transition: background-color 0.15s, color 0.15s;
   -webkit-app-region: no-drag;
-  margin-left: 2px;
+  /* 固定在滚动区右侧（不随标签滚动）：两侧各留 2px 呼吸 */
+  margin: 0 2px;
 }
 
 .tab-add:hover {
@@ -1573,10 +1574,10 @@ body {
   outline: 2px solid var(--accent-color);
   outline-offset: -1px;
 }
-/* 拖拽期间其余标签（含 + 按钮）的补齐/挤开位移过渡——被拖标签自身排除
-   （它的 transform 是逐帧跟随，过渡会拖影）；drag-active 由 tabs.js 挂摘 */
-#tab-bar.drag-active .tab:not(.dragging),
-#tab-bar.drag-active #btn-add-tab { transition: transform 170ms ease; }
+/* 拖拽期间其余标签的补齐/挤开位移过渡——被拖标签自身排除
+   （它的 transform 是逐帧跟随，过渡会拖影）；drag-active 由 tabs.js 挂摘。
+   （+ 按钮固定在滚动区外，不参与位移，无需过渡） */
+#tab-bar.drag-active .tab:not(.dragging) { transition: transform 170ms ease; }
 
 /* 外部文件已变更待处理：标签左侧琥珀色圆点（与未保存的 * 区分） */
 .tab.external-change::before {
