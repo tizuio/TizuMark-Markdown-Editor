@@ -45,6 +45,7 @@ const KNOWN_GLOBALS = new Set([
   'TMCodeFold', // 源码模式区块折叠的纯函数范围规则（无 mixin，仅暴露 rangeFinder 等）
   'TMKatexHint', // KaTeX 命令补全（词表/上下文守卫/snippet 展开）
   'TMImeAnchor', // Existing upstream IME anchor module.
+  'TMTableOps', // 表格纯函数操作（table-ops.js，行/列增删复用）— 2026-12-27 补登记，此前漏更新白名单致 check-globals 常红
 ]);
 
 // 不锚行首：\bwindow\.[A-Z][A-Za-z0-9]*\s*=
