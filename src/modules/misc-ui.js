@@ -363,7 +363,34 @@
         if (type === 'svg') {
           el = document.createElement('div');
           el.className = 'lightbox-svg-wrapper';
-          el.appendChild(content.cloneNode(true));
+          const svg = content.cloneNode(true);
+          // Mermaid 产物是 width=100% + max-width 样式的自适应件，克隆进灯箱 wrapper
+          // （不定宽 flex 项）会塌到 SVG 默认 300×150，超宽 viewBox 被压成细线，
+          // 100% / 适应窗口随之失真（Issue #125）。从 viewBox（其次 width/height 属性）
+          // 解析真实原始尺寸，写成显式 px，让测量与缩放基于真实大小。
+          let natW = 0, natH = 0;
+          const vbAttr = svg.getAttribute && svg.getAttribute('viewBox');
+          if (vbAttr) {
+            const p = vbAttr.trim().split(/[\s,]+/).map(Number);
+            if (p.length === 4 && p[2] > 0 && p[3] > 0) { natW = p[2]; natH = p[3]; }
+          }
+          if (!natW) {
+            const parseSize = (v) => {
+              if (v == null) return 0;
+              const n = parseFloat(v);
+              return (isFinite(n) && n > 0 && !/%$/.test(String(v).trim())) ? n : 0;
+            };
+            natW = parseSize(svg.getAttribute('width'));
+            natH = parseSize(svg.getAttribute('height'));
+          }
+          if (natW && natH) {
+            svg.setAttribute('width', natW);
+            svg.setAttribute('height', natH);
+            svg.style.maxWidth = 'none';
+            svg.style.width = natW + 'px';
+            svg.style.height = natH + 'px';
+          }
+          el.appendChild(svg);
         } else {
           el = document.createElement('img');
           el.src = content;
@@ -375,6 +402,37 @@
         viewer.setAttribute('aria-modal', 'true');
         const controls = document.createElement('div');
         controls.className = 'lightbox-window-controls';
+        // 缩放控制组（Issue #125）：缩小 / 百分比 / 放大 | 适应宽度 / 100% / 适应窗口
+        const makeZoomBtn = (cls, key, svg) => {
+          const b = document.createElement('button');
+          b.className = 'lightbox-zoom-' + cls;
+          b.type = 'button';
+          b.title = this.t(key);
+          b.setAttribute('aria-label', this.t(key));
+          b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">' + svg + '</svg>';
+          return b;
+        };
+        const zoomOutBtn = makeZoomBtn('out', 'lightboxZoomOut', '<circle cx="10" cy="10" r="6"/><path d="M15 15l5 5M7.5 10h5"/>');
+        const zoomInBtn = makeZoomBtn('in', 'lightboxZoomIn', '<circle cx="10" cy="10" r="6"/><path d="M15 15l5 5M10 7.5v5M7.5 10h5"/>');
+        const zoomLabel = document.createElement('span');
+        zoomLabel.className = 'lightbox-zoom-label';
+        // 适应宽度/100%/适应窗口用文字按钮（Issue #125 反馈：抽象图标大小不一、含义不明）
+        const makeTextBtn = (cls, labelKey, titleKey) => {
+          const b = document.createElement('button');
+          b.className = 'lightbox-zoom-' + cls + ' lightbox-text-btn';
+          b.type = 'button';
+          b.title = this.t(titleKey);
+          b.setAttribute('aria-label', this.t(titleKey));
+          b.textContent = this.t(labelKey);
+          return b;
+        };
+        const fitWidthBtn = makeTextBtn('fit-width', 'lightboxFitWidthLabel', 'lightboxFitWidth');
+        const zoom100Btn = makeTextBtn('100', 'lightbox100Label', 'lightbox100');
+        const fitBtn = makeTextBtn('fit', 'lightboxFitLabel', 'lightboxFit');
+        const sep1 = document.createElement('span');
+        sep1.className = 'lightbox-controls-sep';
+        const sep2 = document.createElement('span');
+        sep2.className = 'lightbox-controls-sep';
         const maximize = document.createElement('button');
         maximize.className = 'lightbox-maximize';
         maximize.type = 'button';
@@ -384,6 +442,7 @@
         closeButton.title = this.t('close');
         closeButton.setAttribute('aria-label', this.t('close'));
         closeButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+        controls.append(zoomOutBtn, zoomLabel, zoomInBtn, sep1, fitWidthBtn, zoom100Btn, fitBtn, sep2, maximize, closeButton);
         const syncMaximize = () => {
           const restored = viewer.classList.contains('restored');
           const label = this.t(restored ? 'maximize' : 'lightboxRestore');
@@ -444,6 +503,48 @@
           tx = Math.max(-maxTx, Math.min(maxTx, tx));
           ty = Math.max(-maxTy, Math.min(maxTy, ty));
         };
+
+        // —— 缩放控制（Issue #125）——
+        // 上限 8；下限取 min(fitScale, 0.2)：fitScale 极小时仍允许进一步缩小，否则保持 0.2。
+        const MAX_SCALE = 8;
+        const minScale = () => Math.min(fitScale, 0.2);
+        const syncZoomUI = () => {
+          zoomLabel.textContent = Math.round(scale * 100) + '%';
+          // 目标态置灰：点击不会产生任何变化的按钮（含 fitScale=1 时「适应窗口」≡「100%」）
+          const near = (a, b) => Math.abs(a - b) < 1e-9;
+          const targetFitWidth = naturalW
+            ? Math.max(minScale(), Math.min(MAX_SCALE, stage.clientWidth / naturalW))
+            : fitScale;
+          zoomOutBtn.disabled = near(Math.max(minScale(), scale / 1.25), scale);
+          zoomInBtn.disabled = near(Math.min(MAX_SCALE, scale * 1.25), scale);
+          fitBtn.disabled = near(scale, fitScale);
+          zoom100Btn.disabled = near(scale, 1);
+          fitWidthBtn.disabled = near(scale, targetFitWidth);
+        };
+        // ax/ay 为相对元素中心的锚点（0,0 = 舞台中心）：滚轮传鼠标位置，按钮/键盘传中心。
+        const applyZoom = (newScale, ax = 0, ay = 0) => {
+          const oldS = scale;
+          scale = Math.max(minScale(), Math.min(MAX_SCALE, newScale));
+          const ratio = scale / oldS;
+          tx = ax + (tx - ax) * ratio;
+          ty = ay + (ty - ay) * ratio;
+          clampTransform();
+          updateTransform();
+          syncZoomUI();
+        };
+        const recenter = (newScale) => { scale = newScale; tx = 0; ty = 0; clampTransform(); updateTransform(); syncZoomUI(); };
+        const zoomToFit = () => recenter(fitScale);
+        const zoomToFitWidth = () => {
+          const w = stage.clientWidth;
+          if (!w || !naturalW) { zoomToFit(); return; }
+          recenter(Math.max(minScale(), Math.min(MAX_SCALE, w / naturalW)));
+        };
+        const zoomTo100 = () => recenter(1);
+        zoomOutBtn.addEventListener('click', () => applyZoom(scale / 1.25));
+        zoomInBtn.addEventListener('click', () => applyZoom(scale * 1.25));
+        fitWidthBtn.addEventListener('click', zoomToFitWidth);
+        zoom100Btn.addEventListener('click', zoomTo100);
+        fitBtn.addEventListener('click', zoomToFit);
   
         // Fit to viewport on open
         const initFit = () => {
@@ -457,6 +558,7 @@
             tx = 0;
             ty = 0;
             updateTransform();
+            syncZoomUI();
           } else {
             requestAnimationFrame(initFit);
           }
@@ -498,22 +600,23 @@
         stage.addEventListener('click', (e) => {
           if (e.target === stage) close();
         });
-        const onKey = (e) => { if (e.key === 'Escape') close(); };
+        const onKey = (e) => {
+          if (e.key === 'Escape') { close(); return; }
+          // 键盘缩放（Issue #125）：+/- 缩放，0 回适应窗口
+          if (e.key === '+' || e.key === '=') { e.preventDefault(); applyZoom(scale * 1.25); }
+          else if (e.key === '-') { e.preventDefault(); applyZoom(scale / 1.25); }
+          else if (e.key === '0') { e.preventDefault(); zoomToFit(); }
+        };
         document.addEventListener('keydown', onKey);
   
         stage.addEventListener('wheel', (e) => {
           e.preventDefault();
-          const oldS = scale;
-          scale += e.deltaY < 0 ? 0.15 : -0.15;
-          scale = Math.max(0.2, scale);
-          const ratio = scale / oldS;
           const rect = el.getBoundingClientRect();
           const mx = e.clientX - rect.left - rect.width / 2;
           const my = e.clientY - rect.top - rect.height / 2;
-          tx = mx + (tx - mx) * ratio;
-          ty = my + (ty - my) * ratio;
-          clampTransform();
-          updateTransform();
+          // 乘法步进（Issue #125 b）：大小倍数下手感均匀，替代原 ±0.15 加法
+          const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+          applyZoom(scale * factor, mx, my);
         }, { passive: false });
   
         el.addEventListener('mousedown', (e) => {
@@ -547,10 +650,7 @@
         document.addEventListener('mouseup', onMouseUp);
   
         el.addEventListener('dblclick', () => {
-          scale = fitScale;
-          tx = 0;
-          ty = 0;
-          updateTransform();
+          zoomToFit();
         });
       },
       initDragDrop() {

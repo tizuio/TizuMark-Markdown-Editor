@@ -3072,7 +3072,33 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
 }
 .lightbox-window-controls button svg { width: 16px; height: 16px; }
 .lightbox-window-controls button:hover { background: var(--bg-hover); }
+.lightbox-window-controls button:disabled { opacity: 0.35; cursor: default; background: transparent; }
 .lightbox-window-controls .lightbox-window-close:hover { background: #dc2626; color: #fff; }
+
+/* 缩放控制组（Issue #125）：百分比标签 + 分组分隔线 + 文字按钮 */
+.lightbox-window-controls .lightbox-text-btn {
+  width: auto;
+  min-width: 40px;
+  padding: 0 10px;
+  font-size: calc(var(--ui-font-size) * .85);
+  white-space: nowrap;
+  font-family: inherit;
+}
+.lightbox-zoom-label {
+  min-width: 44px;
+  text-align: center;
+  font-size: calc(var(--ui-font-size) * .8);
+  color: var(--text-secondary);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.lightbox-controls-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--border-color);
+  flex: 0 0 auto;
+}
 
 /* 编辑器 Ctrl+滚轮缩放提示（顶部居中，样式参考 .lightbox-hint） */
 .zoom-hint {
