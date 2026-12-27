@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.3.0-blue" alt="Version">
+  <img src="https://img.shields.io/badge/Version-1.4.0-blue" alt="Version">
   <img src="https://img.shields.io/badge/Windows-7%2B-brightgreen" alt="Windows">
   <img src="https://img.shields.io/badge/macOS-Planned-lightgrey" alt="macOS">
   <img src="https://img.shields.io/badge/Linux-Planned-lightgrey" alt="Linux">
@@ -65,7 +65,7 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 - 📤 **Multi-format export**: Standalone HTML (full styling, fully offline), high-res PNG long screenshot, PDF (one-click export with a print-dialog fallback on very old runtimes), and **Word DOCX** (math & diagrams rasterized, images auto-scaled to fit the page) — all preserve dark/light theme.
 - ⌨️ **Fully customizable shortcuts**: Every single shortcut can be rebound in `File → Keyboard Shortcuts` to match your muscle memory.
 - 📂 **Multi-tab + workspace**: Edit multiple files at once, drag-drop batch open, folder workspace with sidebar file tree, `.md` file association; drag an image or md file from the tree straight into the editor to insert an image reference or a cross-document link exactly at the drop point.
-- 🚀 **Huge-doc smooth preview**: Sliding-window + virtual rendering for documents with tens of thousands of lines — never lags. External file changes auto-detected with reload prompt.
+- 🚀 **Huge-doc smooth preview**: Sliding-window + virtual rendering for documents with tens of thousands of lines — never lags. External file changes auto-detected, with optional auto-reload (unsaved-tab protection).
 - 🎨 **Deep personalization**: Light / Dark / Follow System; 5 color schemes (Default / Sunset / Forest / Nord / Dusk); editor / preview / code-block fonts can use any system-installed font (fully enumerated, searchable), or import local `.ttf` / `.otf` / `.woff` / `.woff2` fonts.
 - 🌐 **Chinese / English / Spanish UI**: Full multi-language interface, switchable any time in settings.
 - 💾 **Session restore**: Reopens tabs, folder workspace, and expanded directories from last session; each folder keeps its own session and sidebar state.
@@ -81,7 +81,7 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 | 100+ language code highlighting | KaTeX math rendering | High-res long screenshot PNG |
 | Find & replace with regex | Mermaid flowcharts, sequences, Gantt, state | Export PDF (one-click / print fallback) |
 | Cross-file search (`Ctrl+H`) | Emoji shortcodes (`:rocket:` → 🚀) | Dark / light theme preserved |
-| Collapsible format toolbar | Image viewer (drag-pan + scroll-zoom) | 100% offline |
+| Collapsible format toolbar | Image/Mermaid viewer (drag-pan + scroll-zoom + zoom buttons/percentage) | 100% offline |
 | Auto bracket & quote pairing | Adaptive image sizing | CJK Emoji support |
 | Image paste, auto-dedup (MD5) | Clickable task-list checkboxes | Custom image asset path |
 | Insert menu + "/" quick-insert (tables, callouts, TOC) | Auto width/height on image insert | Export Word DOCX (math & diagrams rasterized, images auto-scaled) |
@@ -96,7 +96,7 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 | Drag image/md from the tree into the editor to insert references/links | Remember last view (restored on launch) | View-switch button shows the current mode |
 | Drag & drop, batch file open | Fully rebindable shortcuts | System tray (hideable) + close behavior |
 | Horizontal/vertical split toggle, free-drag remembered ratio | Import custom fonts (editor & preview separately) | Status bar word & char count |
-| Find in preview (regex) + copy as HTML | 5 color schemes + font picker (all system fonts, searchable / import local) | External-change detection & reload prompt |
+| Find in preview (regex) + copy as HTML | 5 color schemes + font picker (all system fonts, searchable / import local) | External-change detection & optional auto-reload (unsaved protection) |
 | Soft line break toggle | Chinese / English UI toggle | |
 | Session restore (tabs & workspace) | Frameless custom window controls | Tear off tabs into standalone editor windows (multi-window) |
 | | Silent update check on startup | |
