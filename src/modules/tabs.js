@@ -255,10 +255,25 @@
         }
         this.saveSession();
       },
-      async closeTab(index) {
+      async closeTab(index, force) {
         if (index < 0 || index >= this.tabs.length) return;
-  
+
         const tab = this.tabs[index];
+        // 文件缺失（被移动/删除）标签的内容只存在于内存，关闭即无法找回：
+        // X / 中键 / 右键菜单关闭一律二次确认（曾有点 X 直关丢内容，用户明确要求确认）。
+        // 已修改标签走下方保存询问（含缺失强制另存为），不重复弹确认。
+        // force=true 仅供批量关闭入口在批量确认后跳过逐个弹框。
+        if (tab.fileMissing && !force && !tab.isModified) {
+          const ok = await this.showConfirmDialog(
+            this.t('fileMissingCloseTitle'),
+            this.t('fileMissingCloseMsg', { name: tab.name }),
+            null,
+            tab.filePath,
+            'danger',
+            this.t('ecbClose')
+          );
+          if (!ok) return;
+        }
         if (tab.isModified) {
           const result = await this.showSaveDialog(this.t('saveChanges'), `${tab.name} ${this.t('fileModified')}`);
           if (result === 'cancel') return;
@@ -278,6 +293,24 @@
                 // 关闭时首次保存同样按新建语义防覆盖（与 Ctrl+S / 另存为口径一致）
                 tab.filePath = await this.writeNewFileSafe(picked, tab.content);
                 tab.name = this.baseName(tab.filePath);
+              } else if (tab.fileMissing) {
+                // 文件已移动/删除：关闭时「保存」也不得写回失效原路径重建文件，强制另存为新路径
+                const picked = await dialogSave({
+                  filters: [
+                    { name: 'Markdown', extensions: ['md'] },
+                    { name: 'Mermaid', extensions: ['mmd', 'mermaid'] },
+                    { name: this.t('allFiles'), extensions: ['*'] }
+                  ]
+                });
+                if (!picked) return;
+                tab.filePath = await this.writeNewFileSafe(picked, tab.content);
+                tab.name = this.baseName(tab.filePath);
+                tab.fileMissing = false;
+                tab.fileMissingDismissed = false;
+                if (Array.isArray(this._missingQueue)) {
+                  const mi = this._missingQueue.indexOf(tab);
+                  if (mi !== -1) this._missingQueue.splice(mi, 1);
+                }
               } else {
                 await TauriApi.writeFile({ path: tab.filePath, content: tab.content });
               }
@@ -303,6 +336,7 @@
       async _removeTabNoPrompt(tab, removeIndex) {
         const previousActive = this.activeTab;
         if (this._externalQueue) this._externalQueue = this._externalQueue.filter(t => t !== tab);
+        if (this._missingQueue) this._missingQueue = this._missingQueue.filter(t => t !== tab);
         this.tabs.splice(removeIndex, 1);
         if (this.tabs.length === 0) {
           this.activeTabIndex = -1;
@@ -873,7 +907,7 @@
   
         this.tabs.forEach((tab, i) => {
           const tabEl = document.createElement('div');
-          tabEl.className = `tab${i === this.activeTabIndex ? ' active' : ''}${tab.isModified ? ' modified' : ''}`;
+          tabEl.className = `tab${i === this.activeTabIndex ? ' active' : ''}${tab.isModified ? ' modified' : ''}${tab.pendingExternalChange ? ' external-change' : ''}${tab.fileMissing ? ' file-missing' : ''}`;
           tabEl.dataset.index = i;
           tabEl.setAttribute('role', 'tab');
           tabEl.setAttribute('aria-selected', i === this.activeTabIndex ? 'true' : 'false');
@@ -946,10 +980,13 @@
         const tabs = document.querySelectorAll('.tab');
         tabs.forEach((tab, i) => {
           if (i >= this.tabs.length) return;
-          tab.className = `tab${i === this.activeTabIndex ? ' active' : ''}${this.tabs[i].isModified ? ' modified' : ''}${this.tabs[i].pendingExternalChange ? ' external-change' : ''}`;
+          const t = this.tabs[i];
+          tab.className = `tab${i === this.activeTabIndex ? ' active' : ''}${t.isModified ? ' modified' : ''}${t.pendingExternalChange ? ' external-change' : ''}${t.fileMissing ? ' file-missing' : ''}`;
           const name = tab.querySelector('.tab-name');
-          if (name.textContent !== this.tabs[i].name) name.textContent = this.tabs[i].name;
-          tab.title = this.tabs[i].filePath || this.tabs[i].name;
+          if (name.textContent !== t.name) name.textContent = t.name;
+          tab.title = t.fileMissing
+            ? this.t('fileMissingTabTitle', { path: t.filePath || t.name })
+            : (t.filePath || t.name);
           tab.setAttribute('aria-selected', String(i === this.activeTabIndex));
         });
         this.refreshDocumentChrome?.();
@@ -979,6 +1016,16 @@
             this.updatePreview();
           }
         }
+        // 关闭其他标签：被关的缺失标签（内容仅存内存）合并成一条二次确认，防静默丢内容
+        const missingOthers = this.tabs.filter((t, i) => i !== keepIndex && t.fileMissing && !t.isModified);
+        if (missingOthers.length > 0) {
+          const ok = await this.showConfirmDialog(
+            this.t('fileMissingCloseTitle'),
+            this.t('fileMissingCloseBatchMsg', { n: missingOthers.length }),
+            null, null, 'danger', this.t('ecbCloseAll')
+          );
+          if (!ok) return;
+        }
         const tab = this.tabs[keepIndex];
         const previousActive = this.activeTab;
         this.tabs = [tab];
@@ -995,6 +1042,16 @@
         this.saveSession();
       },
       async closeAllTabs() {
+        // 缺失标签（内容仅存内存）合并成一条二次确认，防「全部关闭」静默丢内容
+        const missing = this.tabs.filter(t => t.fileMissing && !t.isModified);
+        if (missing.length > 0) {
+          const ok = await this.showConfirmDialog(
+            this.t('fileMissingCloseTitle'),
+            this.t('fileMissingCloseBatchMsg', { n: missing.length }),
+            null, null, 'danger', this.t('ecbCloseAll')
+          );
+          if (!ok) return;
+        }
         const modified = this.tabs.filter(t => t.isModified);
         if (modified.length > 0) {
           const result = await this.showSaveDialog(

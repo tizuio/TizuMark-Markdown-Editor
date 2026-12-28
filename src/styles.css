@@ -868,36 +868,22 @@ body {
   background-color: var(--bg-hover);
 }
 
-/* 当前模式：实心主题色胶囊（方案 J，2026-12-27 用户选定）——
-   整颗填实 accent + 白字，一眼锁定当前模式；预占的透明描边翻转为同色，
-   尺寸零跳动。图标 stroke 用 currentColor 随文字变白。 */
+/* 当前模式：15% 淡强调底 + 1px 实线强调色描边 + 强调色文字（2026-12-28 用户选定方案 A）——
+   淡底不铺实心大蓝块，实线描边把当前项轮廓框出来，一眼可见；预占的透明描边翻转为
+   accent-color，尺寸零跳动。图标 stroke 用 currentColor 随文字变色。 */
 .view-mode-tab.active {
-  background-color: var(--accent-color);
+  background-color: var(--accent-muted);
   border-color: var(--accent-color);
-  color: #ffffff;
+  color: var(--accent-pressed);
 }
-/* 暗色主题：accent 是亮色变体（如 #4a9eff），白字对比度不足——
-   改用深色字（Fluent/WinUI 暗色 accent 按钮同款做法），底仍实心 accent */
-[data-theme="dark"] .view-mode-tab.active { color: rgba(0, 0, 0, 0.82); }
+/* 暗色主题：accent-pressed 偏暗，在淡底上对比不足——改用亮色 accent-hover */
+[data-theme="dark"] .view-mode-tab.active { color: var(--accent-hover); }
 
 /* 窄窗降级：≤920px 隐藏文字标签只留图标（同一套 DOM 两档 CSS，不做 JS 判断） */
 @media (max-width: 920px) {
   .view-mode-tabs .mode-name { display: none; }
   .view-mode-tab { padding: 3px 7px; gap: 0; }
 }
-
-/* beta 角标：只标第三项，做成小胶囊，不抢 tab 文字视线 */
-.view-mode-tab .beta-badge {
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--accent-muted);
-  color: var(--accent-pressed);
-  font-size: calc(var(--ui-font-size) * 0.6);
-  line-height: 1;
-  font-weight: 500;
-  letter-spacing: .2px;
-}
-[data-theme="dark"] .view-mode-tab .beta-badge { color: var(--accent-hover); }
 
 /* 所见即所得全量预渲染中：图标换成 spinner，文案换「渲染中」（JS 切换类 + 文本） */
 .view-mode-tab.wysiwyg-rendering .icon {
@@ -1590,6 +1576,20 @@ body {
   align-self: center;
   margin-right: 5px;
 }
+/* 文件被移动/删除：红色圆点与黄色「外部修改」明确区分 */
+.tab.file-missing::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger-color, #d93025);
+  flex: none;
+  align-self: center;
+  margin-right: 5px;
+}
+.tab.file-missing .tab-name {
+  color: var(--danger-color, #d93025);
+}
 
 .tab-close {
   font-size: calc(var(--ui-font-size) * 1.0769);
@@ -2138,10 +2138,12 @@ body.is-resizing * {
   user-select: none !important;
 }
 
+/* 拖动期统一禁用过渡，保证侧边栏与吸附把手同帧移动（按钮 left 已全局无缓动，此处兜底） */
 body.is-resizing .editor-pane,
 body.is-resizing .preview-pane,
 body.is-resizing .outline-sidebar,
-body.is-resizing .split-fold-btn {
+body.is-resizing .split-fold-btn,
+body.is-resizing .sidebar-float-btn {
   transition: none !important;
 }
 
@@ -5667,7 +5669,8 @@ body.wysiwyg-table-dragging * { cursor: grabbing !important; user-select: none !
   border-radius: 0 4px 4px 0;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: left 0.25s ease, background-color 0.2s, color 0.2s, box-shadow 0.2s;
+  /* left 不做过渡：侧边栏宽度变化是瞬时的，按钮必须同帧贴齐边框（点击收缩/展开与拖动均如此） */
+  transition: background-color 0.2s, color 0.2s, box-shadow 0.2s;
 }
 
 .sidebar-float-btn svg {
@@ -8465,6 +8468,18 @@ select option {
 }
 .ecb-auto:hover {
   background: rgba(74, 144, 217, 0.08);
+}
+/* 外部修改 / 文件缺失两组按钮按模式切换，共用横幅容器 */
+.ecb-btn.hidden { display: none; }
+/* 文件缺失态：关闭按钮用危险红强调，保留/全部保留保持中性 */
+.ecb-close,
+.ecb-close-all {
+  border-color: var(--danger-color, #d93025);
+  color: var(--danger-color, #d93025);
+}
+.ecb-close:hover,
+.ecb-close-all:hover {
+  background: rgba(217, 48, 37, 0.08);
 }
 .fatal-error-bar {
   position: fixed;

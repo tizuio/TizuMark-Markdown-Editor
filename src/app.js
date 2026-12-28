@@ -32,6 +32,7 @@ class MarkdownEditor {
     // 外部变更队列：在此先初始化为 []，作为异步 initFileWatcher 之前的兜底，
     // 避免初始化未完成时调用 enqueueExternalChange 触发 _externalQueue.includes 崩溃。
     this._externalQueue = [];
+    this._missingQueue = [];
     this._externalBannerVisible = false;
     this.cm = null;
     this.workspaceFolder = null;

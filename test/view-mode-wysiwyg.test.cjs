@@ -33,10 +33,8 @@ test('顶部视图模式为三钮，且文案已重命名为 阅读/源码/实�
   const block = html.slice(start, html.indexOf('</div>', html.indexOf('btn-view-wysiwyg')) + 6);
   assert.match(block, /id="btn-view-preview"[^>]*>\s*<svg[^>]*>[\s\S]*?<\/svg>\s*<span class="mode-name">阅读<\/span>/, '阅读 tab 应为图标+文字「阅读」');
   assert.match(block, /id="btn-view-edit"[^>]*>[\s\S]*?<span class="mode-name">源码<\/span>/, '源码 tab 应为图标+文字「源码」');
-  assert.match(block, /id="btn-view-wysiwyg"[^>]*>[\s\S]*?<span class="mode-name">实时预览<\/span>/, '实时预览 tab 文字应为「实时预览」（beta 已拆成角标并去掉文案里的括号标注）');
-  // beta 从文案里拆出来做成独立角标
-  assert.match(block, /class="beta-badge">beta<\/span>/);
-  assert.doesNotMatch(block, /实时预览（beta）/, 'beta 不应再写进按钮文案');
+  assert.match(block, /id="btn-view-wysiwyg"[^>]*>[\s\S]*?<span class="mode-name">实时预览<\/span>/, '实时预览 tab 文字应为「实时预览」');
+  assert.doesNotMatch(block, /beta/i, 'beta 角标已移除，按钮文案与角标均不应含 beta');
 
   assert.match(html, /data-mode="preview"/);
   assert.match(html, /data-mode="edit"/);

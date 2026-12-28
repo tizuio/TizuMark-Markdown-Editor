@@ -297,31 +297,217 @@ test('filewatcher: 所见即所得 setValue 重载触发整篇遮罩重建', asy
   }
 ));
 
-// 回归 #135：文件被移走/删除后 fileMeta=null，点横幅「重新加载」会读盘抛 E_NOT_FOUND。
-// 旧实现 reloadTabFromDisk catch 只报错误，不清 pendingExternalChange / 不刷 fileMeta，
-// 1.5s 轮询重新入队 → 横幅永远消不掉。
-test('filewatcher: #135 文件已不存在时点重新加载应清横幅且不再复现', async () => withEditor(
+// 回归 #135 交互优化：文件被移动/删除（fileMeta=null）与「外部修改」分为两套状态。
+// 缺失时走保留/关闭按钮，不再误报「文件已在外部被修改」或让「重新加载」变成空操作。
+test('filewatcher: #135 文件缺失走独立横幅与红色标签，不复用外部修改队列', async () => withEditor(
   { captureInitErr: true },
   async (w, ed) => {
     const banner = createBanner(w);
     const tab = { name: 'a.md', filePath: 'C:/moved/a.md', fileMeta: { mtime: 1, size: 10 }, pendingExternalChange: false };
     ed.tabs = [tab];
     ed.activeTabIndex = 0;
-    ed.updateTabDisplay = () => {};
+    ed._externalQueue = [];
+    ed._missingQueue = [];
     let errReported = 0;
     ed.reportError = () => { errReported++; };
     w.TauriApi.fileMeta = async () => null; // 文件已被移走
     w.TauriApi.readFile = async () => { throw new Error('E_NOT_FOUND'); };
 
-    ed.enqueueExternalChange(tab);
-    assert.ok(banner.classList.contains('visible'), '移走文件后应弹外部变更横幅');
+    ed.initFileWatcher();
+    // 触发一次轮询（guardedPass 已被 setInterval 挂载，这里直接调用暴露的 pass 不可行 →
+    // 通过 focus 事件触发 guardedPass，再等微任务完成）
+    w.dispatchEvent(new w.Event('focus'));
+    await new Promise(r => setTimeout(r, 60));
 
-    await ed.dismissExternalChange(tab, true); // 点「重新加载」
-
-    assert.strictEqual(tab.pendingExternalChange, false, '横幅关闭后不应残留 pendingExternalChange');
-    assert.strictEqual(tab.fileMeta, null, 'fileMeta 应更新为 null，防下一轮轮询重新入队');
-    assert.strictEqual(ed._externalQueue.includes(tab), false, '应从队列出队');
-    assert.strictEqual(banner.classList.contains('visible'), false, '横幅应消失');
+    assert.strictEqual(tab.fileMissing, true, '文件缺失应标 fileMissing');
+    assert.strictEqual(ed._missingQueue.includes(tab), true, '应进入 _missingQueue');
+    assert.strictEqual(ed._externalQueue.includes(tab), false, '不进入外部修改队列');
+    assert.strictEqual(banner.classList.contains('visible'), true, '应显示缺失横幅');
+    assert.strictEqual(banner.dataset.mode, 'missing', '横幅模式应为 missing');
+    assert.match(banner.querySelector('.ecb-msg').textContent, /已被移动或删除|moved or deleted/, '文案应明确文件被移动或删除');
+    assert.strictEqual(banner.querySelector('.ecb-keep').classList.contains('hidden'), false, '应显示「保留在标签栏」');
+    assert.strictEqual(banner.querySelector('.ecb-close').classList.contains('hidden'), false, '应显示「关闭标签页」');
+    assert.strictEqual(banner.querySelector('.ecb-reload').classList.contains('hidden'), true, '缺失态不应显示「重新加载」');
+    assert.strictEqual(banner.querySelector('.ecb-auto').classList.contains('hidden'), true, '缺失态不应显示「始终自动重载」');
     assert.strictEqual(errReported, 0, '文件缺失属预期场景，不应弹 IO 错误框');
+    assert.match(document.querySelector('.tab').className, /file-missing/, '标签应带红色 file-missing 标识');
+  }
+));
+
+test('filewatcher: 缺失横幅「保留在标签栏」撤提醒但保留红标，且轮询不复现', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    const banner = createBanner(w);
+    const tab = { name: 'a.md', filePath: 'C:/moved/a.md', fileMeta: { mtime: 1, size: 10 }, content: 'x', savedContent: 'x' };
+    ed.tabs = [tab];
+    ed.activeTabIndex = 0;
+    ed._externalQueue = [];
+    ed._missingQueue = [tab];
+    tab.fileMissing = true;
+    ed.renderExternalChangeBanner(tab);
+
+    ed.keepMissingTab(tab);
+
+    assert.strictEqual(banner.classList.contains('visible'), false, '横幅应消失');
+    assert.strictEqual(tab.fileMissing, true, '保留后仍应标 fileMissing（红标 + 保存须另存为）');
+    assert.strictEqual(tab.fileMissingDismissed, true, '应记 dismissed 防轮询重复弹横幅');
+    assert.strictEqual(ed._missingQueue.includes(tab), false, '应从待提示队列出队');
+    assert.match(document.querySelector('.tab').className, /file-missing/, '标签红标应保留');
+    ed.updateExternalChangeBanner();
+    assert.strictEqual(banner.classList.contains('visible'), false, '横幅刷新后不应复现');
+  }
+));
+
+test('filewatcher: 缺失横幅「关闭标签页」经二次确认后真实移除标签并清理队列', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    const banner = createBanner(w);
+    const tab = { name: 'a.md', filePath: 'C:/moved/a.md', fileMeta: null, fileMissing: true, content: 'x', savedContent: 'x' };
+    ed.tabs = [tab];
+    ed.activeTabIndex = 0;
+    ed._externalQueue = [];
+    ed._missingQueue = [tab];
+    ed.renderExternalChangeBanner(tab);
+
+    // 二次确认：先取消 → 标签必须保留且仍在缺失队列
+    let confirmArgs = null;
+    ed.showConfirmDialog = async (title, message) => { confirmArgs = { title, message }; return false; };
+    await ed.closeMissingTab(tab);
+    assert.strictEqual(ed.tabs.length, 1, '确认框取消后标签应保留');
+    assert.strictEqual(ed._missingQueue.includes(tab), true, '取消后不应从缺失队列出队');
+    assert.ok(/已被移动或删除|moved or deleted/.test(confirmArgs.message), '确认文案应说明文件已被移动或删除');
+    assert.ok(confirmArgs.message.includes('a.md'), '确认文案应带上文件名');
+
+    // 再确认 → 标签真实移除
+    ed.showConfirmDialog = async () => true;
+    await ed.closeMissingTab(tab);
+    assert.strictEqual(ed.tabs.length, 0, '确认后标签应真实移除');
+    assert.strictEqual(ed._missingQueue.includes(tab), false, '应从缺失队列移除');
+    assert.strictEqual(banner.classList.contains('visible'), false, '横幅应消失');
+  }
+));
+
+test('filewatcher: 缺失标签点标签栏 X 关闭同样走二次确认（closeTab 直调）', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    createBanner(w);
+    const tab = { name: 'x.md', filePath: 'C:/moved/x.md', fileMeta: null, fileMissing: true, content: 'keep', savedContent: 'keep' };
+    ed.tabs = [tab];
+    ed.activeTabIndex = 0;
+    ed._externalQueue = [];
+    ed._missingQueue = [tab];
+
+    // 未修改的缺失标签点 X（closeTab(0)）必须弹确认，取消则不关
+    let asked = 0;
+    ed.showConfirmDialog = async () => { asked++; return false; };
+    await ed.closeTab(0);
+    assert.strictEqual(asked, 1, '缺失标签关闭前应弹二次确认');
+    assert.strictEqual(ed.tabs.length, 1, '取消后标签应保留');
+
+    ed.showConfirmDialog = async () => true;
+    await ed.closeTab(0);
+    assert.strictEqual(ed.tabs.length, 0, '确认后标签应移除');
+    assert.strictEqual(ed._missingQueue.length, 0, '队列应清理');
+  }
+));
+
+test('filewatcher: 软件内移动的过期轮询结果不得误报「文件已被移动或删除」', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    const banner = createBanner(w);
+    const tab = {
+      name: 'a.md', filePath: 'C:/ws/testdemo.md',
+      fileMeta: { mtime: 1, size: 10 }, fileMissing: false,
+      content: 'x', savedContent: 'x',
+    };
+    ed.tabs = [tab];
+    ed.activeTabIndex = 0;
+    ed._externalQueue = [];
+    ed._missingQueue = [];
+    ed.updateTabDisplay = () => {};
+    // 复现竞态：fileMeta 按旧路径发出，await 期间软件内移动把 tab.filePath 换到新路径，
+    // 旧路径此刻返回 null（旧位置已没有文件）。过期结果必须作废，否则软件内移动
+    // 会误弹「文件已被移动或删除」横幅（真机：screenshot → 根目录方向必现）。
+    w.TauriApi.fileMeta = async ({ path }) => {
+      if (path === tab.filePath) { tab.filePath = 'C:/ws/screenshots/testdemo.md'; return null; }
+      return { mtime: 1, size: 10 };
+    };
+
+    ed.initFileWatcher();
+    w.dispatchEvent(new w.Event('focus'));
+    await new Promise(r => setTimeout(r, 60));
+    await new Promise(r => setTimeout(r, 60));
+
+    assert.strictEqual(tab.fileMissing, false, '过期结果不得把软件内移动误判为缺失');
+    assert.strictEqual(ed._missingQueue.includes(tab), false, '不得进入缺失队列');
+    assert.strictEqual(banner.classList.contains('visible'), false, '不应弹缺失横幅');
+    assert.strictEqual(tab.fileMeta && tab.fileMeta.mtime, 1, '过期结果不得污染 fileMeta');
+  }
+));
+
+test('filewatcher: 文件移回原路径后弹「已恢复」横幅，点重新加载更新内容', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    const banner = createBanner(w);
+    const tab = {
+      name: 'a.md', filePath: 'C:/moved/a.md', fileMeta: null,
+      fileMissing: true, content: 'old', savedContent: 'old',
+    };
+    ed.tabs = [tab];
+    ed.activeTabIndex = 0;
+    ed._externalQueue = [];
+    ed._missingQueue = [tab];
+    ed.updateTabDisplay = () => {};
+    w.TauriApi.fileMeta = async () => ({ mtime: 2, size: 3 });
+    w.TauriApi.readFile = async () => 'new';
+
+    ed.initFileWatcher();
+    w.dispatchEvent(new w.Event('focus'));
+    await new Promise(r => setTimeout(r, 60));
+
+    assert.strictEqual(tab.fileMissing, false, '文件回来后应清 fileMissing');
+    assert.strictEqual(tab.externalRecovered, true, '应标 externalRecovered');
+    assert.strictEqual(banner.dataset.mode, 'recovered', '横幅模式应为 recovered');
+    assert.match(banner.querySelector('.ecb-msg').textContent, /已恢复|back at its original path/, '文案应提示文件已恢复');
+    await ed.dismissExternalChange(tab, true);
+    assert.strictEqual(tab.content, 'new', '点重新加载后内容应更新');
+    assert.strictEqual(tab.externalRecovered, false, '重载后清恢复标记');
+  }
+));
+
+test('filewatcher: 批量「全部保留 / 全部关闭」处理缺失标签', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    const banner = createBanner(w);
+    const a = { name: 'a.md', filePath: 'C:/a.md', fileMeta: null, fileMissing: true, content: 'a', savedContent: 'a' };
+    const b = { name: 'b.md', filePath: 'C:/b.md', fileMeta: null, fileMissing: true, content: 'b', savedContent: 'b' };
+    ed.tabs = [a, b];
+    ed.activeTabIndex = 0;
+    ed._externalQueue = [];
+    ed._missingQueue = [a, b];
+    ed.renderExternalChangeBanner(a);
+
+    ed.keepAllMissingTabs();
+    assert.strictEqual(a.fileMissingDismissed, true, 'a 应标记已处理');
+    assert.strictEqual(b.fileMissingDismissed, true, 'b 应标记已处理');
+    assert.strictEqual(ed._missingQueue.length, 0, '全部保留后队列清空');
+    assert.strictEqual(banner.classList.contains('visible'), false, '横幅消失');
+
+    const c = { name: 'c.md', filePath: 'C:/c.md', fileMeta: null, fileMissing: true, content: 'c', savedContent: 'c' };
+    const d = { name: 'd.md', filePath: 'C:/d.md', fileMeta: null, fileMissing: true, content: 'd', savedContent: 'd' };
+    ed.tabs = [c, d];
+    ed.activeTabIndex = 0;
+    ed._missingQueue = [c, d];
+    // 全部关闭：确认框取消 → 一个都不关
+    ed.showConfirmDialog = async () => false;
+    await ed.closeAllMissingTabs();
+    assert.strictEqual(ed.tabs.length, 2, '批量取消后标签应全部保留');
+    // 确认 → 一次确认、全部移除（不逐个弹框）
+    let asks = 0;
+    ed.showConfirmDialog = async (title, message) => { asks++; assert.ok(message.includes('2'), '批量确认文案应含数量'); return true; };
+    await ed.closeAllMissingTabs();
+    assert.strictEqual(asks, 1, '全部关闭应只弹一次批量确认');
+    assert.strictEqual(ed.tabs.length, 0, '全部关闭后标签清空');
+    assert.strictEqual(ed._missingQueue.length, 0, '全部关闭后缺失队列清空');
   }
 ));

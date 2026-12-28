@@ -261,13 +261,16 @@ test('viewmode: tab 当前模式高亮（淡底 / 主题色文字 / 过渡时长
     return m[0];
   };
 
-  // 方案 J（2026-12-27 用户选定）：实心主题色胶囊 + 白字，暗色主题深字保对比度
+  // 2026-12-28 用户选定方案 A：15% 淡强调底 + 实线强调色描边 + 强调色文字，移除 beta 角标
+  const tabBaseStyle = pick(/\.view-mode-tab\s*\{[^}]*\}/, '.view-mode-tab');
+  assert.doesNotMatch(tabBaseStyle, /font-weight:/, '模式按钮文字不应单独加粗，与其他按钮保持一致');
   const activeBlock = pick(/\.view-mode-tab\.active\s*\{[^}]*\}/, '.view-mode-tab.active');
-  assert.match(activeBlock, /background-color:\s*var\(--accent-color\)/, '当前模式胶囊应实心填 accent-color（方案 J，醒目）');
-  assert.match(activeBlock, /border-color:\s*var\(--accent-color\)/, '预占描边应翻转为 accent 同色（尺寸零跳动）');
-  assert.match(activeBlock, /color:\s*#ffffff/, '实心 accent 上文字应为白色（浅色主题）');
+  assert.match(activeBlock, /background-color:\s*var\(--accent-muted\)/, '当前模式胶囊应铺 15% 淡强调底（避免大片实心蓝）');
+  assert.match(activeBlock, /border-color:\s*var\(--accent-color\)/, '预占描边应翻转为实线 accent-color（一眼锁定当前项）');
+  assert.match(activeBlock, /color:\s*var\(--accent-pressed\)/, '淡底上文字应为深强调色');
   const darkActive = pick(/\[data-theme="dark"\] \.view-mode-tab\.active\s*\{[^}]*\}/, 'dark 下的 active');
-  assert.match(darkActive, /rgba\(0,\s*0,\s*0,\s*0\.82\)/, '暗色 accent 是亮色变体，白字对比不足——应改深色字（Fluent 同款）');
+  assert.match(darkActive, /color:\s*var\(--accent-hover\)/, '暗色 accent-pressed 偏暗，应改亮色 accent-hover 保对比度');
+  assert.doesNotMatch(css, /\.beta-badge/, 'beta 角标已移除，不应残留对应样式');
 
   const hoverBlock = pick(/\.view-mode-tab:hover\s*\{[^}]*\}/, '.view-mode-tab:hover');
   assert.match(hoverBlock, /background-color:\s*var\(--bg-hover\)/, 'tab 悬停应为中性底（bg-hover），不得与选中胶囊的 accent-subtle 撞色');

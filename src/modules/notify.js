@@ -195,14 +195,22 @@
         if (!tab || !tab.filePath) return;
         if (this._externalQueue.includes(tab)) return;
         tab.pendingExternalChange = true;
+        tab.fileMissing = false;
+        tab.fileMissingDismissed = false;
+        const mi = (this._missingQueue || []).indexOf(tab);
+        if (mi !== -1) this._missingQueue.splice(mi, 1);
         this._externalQueue.push(tab);
         this.updateTabDisplay();
         this.updateExternalChangeBanner();
       },
-      // 提示条始终反映当前激活标签页的外部变更
+      // 提示条始终反映当前激活标签页的外部变更（优先级：外部修改/恢复 > 文件缺失）
+      // 文件缺失与「外部修改」拆为两套状态：fileMissing 走 _missingQueue 与保留/关闭按钮，
+      // 不再误报「文件已在外部被修改」或让「重新加载」变成空操作（#135 交互优化）。
       updateExternalChangeBanner() {
         const tab = this.activeTab;
         if (tab && tab.pendingExternalChange) {
+          this.renderExternalChangeBanner(tab);
+        } else if (tab && tab.fileMissing && !tab.fileMissingDismissed) {
           this.renderExternalChangeBanner(tab);
         } else {
           this.hideExternalChangeBanner();
@@ -218,31 +226,68 @@
         const idx = this._externalQueue.indexOf(tab);
         if (idx !== -1) this._externalQueue.splice(idx, 1);
         if (reload) {
-          // #135：文件已被移走/删除时 fileMeta 为 null，reloadTabFromDisk 会读盘抛 E_NOT_FOUND。
-          // 旧实现只报错误，pendingExternalChange 与 fileMeta 均不更新 → 下一轮轮询重新入队，
-          // 横幅无论点「重新加载」都消不掉。此处先判缺失，直接清标记出队。
-          let meta = null;
-          try { meta = await TauriApi.fileMeta({ path: tab.filePath }); }
-          catch (e) { meta = undefined; }
-          if (meta === null || meta === undefined) {
-            tab.fileMeta = null;
-            tab.pendingExternalChange = false;
-            this.updateTabDisplay();
-            this.updateExternalChangeBanner();
-            this.setStatus('文件已不存在，无法重新加载');
-            return;
-          }
+          tab.externalRecovered = false;
           await this.reloadTabFromDisk(tab);
         } else {
+          tab.externalRecovered = false;
           await this.refreshFileMeta(tab);
           tab.pendingExternalChange = false;
         }
         this.updateTabDisplay();
         this.updateExternalChangeBanner();
       },
+      // ====== 文件缺失（移动/删除）专用交互 ======
+      keepMissingTab(tab) {
+        if (!tab) return;
+        const i = (this._missingQueue || []).indexOf(tab);
+        if (i !== -1) this._missingQueue.splice(i, 1);
+        // 仅撤横幅提醒：保留 fileMissing 标记（标签红点、保存须另存为），
+        // 并记 dismissed 防止下一轮轮询反复弹同一提示。
+        tab.fileMissingDismissed = true;
+        tab.pendingExternalChange = false;
+        this.updateTabDisplay();
+        this.updateExternalChangeBanner();
+        this.setStatus(this.t('fileMissingKeepHint'));
+      },
+      async closeMissingTab(tab) {
+        if (!tab) return;
+        const idx = this.tabs.indexOf(tab);
+        if (idx === -1) return;
+        // closeTab 内对缺失标签有二次确认（用户在确认框取消 → 标签仍在，不能出队）
+        await this.closeTab(idx);
+        if (this.tabs.indexOf(tab) !== -1) return;
+        const i = (this._missingQueue || []).indexOf(tab);
+        if (i !== -1) this._missingQueue.splice(i, 1);
+        this.updateExternalChangeBanner();
+      },
+      keepAllMissingTabs() {
+        (this._missingQueue || []).slice().forEach(t => this.keepMissingTab(t));
+      },
+      async closeAllMissingTabs() {
+        // 一次批量确认后逐个强制关闭（跳过 closeTab 内的逐个弹框）；
+        // 有未保存修改的仍走保存询问（含缺失强制另存为）。
+        const missing = (this._missingQueue || []).filter(t => !t.isModified);
+        if (missing.length > 0) {
+          const ok = await this.showConfirmDialog(
+            this.t('fileMissingCloseTitle'),
+            this.t('fileMissingCloseBatchMsg', { n: missing.length }),
+            null, null, 'danger', this.t('ecbCloseAll')
+          );
+          if (!ok) return;
+        }
+        for (const tab of (this._missingQueue || []).slice()) {
+          const idx = this.tabs.indexOf(tab);
+          if (idx === -1) continue;
+          await this.closeTab(idx, true);
+          const i = (this._missingQueue || []).indexOf(tab);
+          if (i !== -1) this._missingQueue.splice(i, 1);
+        }
+        this.updateExternalChangeBanner();
+      },
       async reloadAllExternalChanges() {
         const queue = this._externalQueue.slice();
         for (const tab of queue) {
+          tab.externalRecovered = false;
           await this.reloadTabFromDisk(tab);
           const i = this._externalQueue.indexOf(tab);
           if (i !== -1) this._externalQueue.splice(i, 1);
@@ -253,6 +298,7 @@
       ignoreAllExternalChanges() {
         this._externalQueue.slice().forEach(t => {
           t.pendingExternalChange = false;
+          t.externalRecovered = false;
           this.refreshFileMeta(t);
         });
         this._externalQueue = [];
@@ -279,6 +325,7 @@
         for (const tab of queue) {
           const i = this._externalQueue.indexOf(tab);
           if (i !== -1) this._externalQueue.splice(i, 1);
+          tab.externalRecovered = false;
           await this.reloadTabFromDisk(tab);
         }
         this.updateTabDisplay();
@@ -288,15 +335,33 @@
       renderExternalChangeBanner(tab) {
         const banner = document.getElementById('external-change-banner');
         if (!banner) return;
+        const missing = !tab.pendingExternalChange && !!tab.fileMissing;
+        const recovered = !missing && !!tab.externalRecovered;
         const dirty = tab.isModified;
+        const setBtn = (sel, text, show) => {
+          const btn = banner.querySelector(sel);
+          if (!btn) return;
+          btn.textContent = text;
+          btn.classList.toggle('hidden', !show);
+        };
         banner.querySelector('.ecb-name').textContent = tab.name || tab.filePath || '';
-        banner.querySelector('.ecb-msg').textContent = dirty ? this.t('externalChangedDirty') : this.t('externalChanged');
-        banner.querySelector('.ecb-reload').textContent = this.t('ecbReload');
-        banner.querySelector('.ecb-ignore').textContent = this.t('ecbIgnore');
-        banner.querySelector('.ecb-reload-all').textContent = this.t('ecbReloadAll');
-        banner.querySelector('.ecb-ignore-all').textContent = this.t('ecbIgnoreAll');
-        banner.querySelector('.ecb-auto').textContent = this.t('ecbAuto');
+        banner.querySelector('.ecb-msg').textContent = missing
+          ? this.t('fileMissing', { path: tab.filePath || '' })
+          : recovered
+            ? this.t('fileRecovered')
+            : (dirty ? this.t('externalChangedDirty') : this.t('externalChanged'));
+        // 缺失态与「外部修改」共用横幅容器，但按钮语义独立：只出现保留/关闭组
+        setBtn('.ecb-reload', this.t('ecbReload'), !missing);
+        setBtn('.ecb-ignore', this.t('ecbIgnore'), !missing);
+        setBtn('.ecb-reload-all', this.t('ecbReloadAll'), !missing);
+        setBtn('.ecb-ignore-all', this.t('ecbIgnoreAll'), !missing);
+        setBtn('.ecb-auto', this.t('ecbAuto'), !missing);
+        setBtn('.ecb-keep', this.t('ecbKeep'), missing);
+        setBtn('.ecb-close', this.t('ecbClose'), missing);
+        setBtn('.ecb-keep-all', this.t('ecbKeepAll'), missing);
+        setBtn('.ecb-close-all', this.t('ecbCloseAll'), missing);
         banner.dataset.tabIndex = this.activeTabIndex;
+        banner.dataset.mode = missing ? 'missing' : recovered ? 'recovered' : 'modified';
         banner.classList.add('visible');
         this._externalBannerVisible = true;
       },
@@ -309,6 +374,8 @@
         if (this._fileWatcherStarted) return;
         this._fileWatcherStarted = true;
         this._externalQueue = [];
+        // 会话恢复可能已先标记缺失标签（restoreSession 在 initFileWatcher 之前），不可清空
+        if (!Array.isArray(this._missingQueue)) this._missingQueue = [];
         this._externalBannerVisible = false;
         this._watching = false;
   
@@ -327,21 +394,64 @@
           banner.querySelector('.ecb-reload-all').addEventListener('click', () => this.reloadAllExternalChanges());
           banner.querySelector('.ecb-ignore-all').addEventListener('click', () => this.ignoreAllExternalChanges());
           banner.querySelector('.ecb-auto').addEventListener('click', () => this.enableAutoReloadExternal());
+          banner.querySelector('.ecb-keep').addEventListener('click', () => {
+            const i = parseInt(banner.dataset.tabIndex, 10);
+            const tab = this.tabs[i];
+            if (tab) this.keepMissingTab(tab);
+          });
+          banner.querySelector('.ecb-close').addEventListener('click', () => {
+            const i = parseInt(banner.dataset.tabIndex, 10);
+            const tab = this.tabs[i];
+            if (tab) this.closeMissingTab(tab);
+          });
+          banner.querySelector('.ecb-keep-all').addEventListener('click', () => this.keepAllMissingTabs());
+          banner.querySelector('.ecb-close-all').addEventListener('click', () => this.closeAllMissingTabs());
         }
   
         const pass = async () => {
           // 自动重载收集桶：一轮 pass 内全部重载完后合并发一条 toast（2026-12-26）。
           // 条件 = 全局设置开启 且 tab 无未保存修改（脏 tab 仍走横幅确认，防静默丢内容）
           const autoReload = [];
+          let missingChanged = false;
           for (const tab of this.tabs) {
             if (!tab.filePath) continue;
+            const qPath = tab.filePath;
             let meta;
-            try { meta = await TauriApi.fileMeta({ path: tab.filePath }); }
+            try { meta = await TauriApi.fileMeta({ path: qPath }); }
             catch (e) { meta = undefined; }
+            // IPC 异常（undefined）不误判为文件缺失；只有明确返回 null 才是磁盘上不存在
             if (meta === undefined) continue;
+            // 软件内移动/重命名会在 await 期间把 tab.filePath 换到新路径：本轮拿到的是
+            // 旧路径的过期结果（旧位置 null / 旧 mtime），直接作废等下一轮按新路径判定，
+            // 否则软件内移动会误弹「文件已被移动或删除」横幅（旧路径 null 被当成缺失）。
+            if (tab.filePath !== qPath) continue;
             if (!meta) {
-              // 文件被删除：不做自动重载（reloadTabFromDisk 会报 IO 错），仍弹横幅确认
-              if (tab.fileMeta !== null && !tab.pendingExternalChange) this.enqueueExternalChange(tab);
+              if (!tab.fileMissing) {
+                tab.fileMissing = true;
+                tab.fileMissingDismissed = false;
+                tab.pendingExternalChange = false;
+                tab.externalRecovered = false;
+                const qi = this._externalQueue.indexOf(tab);
+                if (qi !== -1) this._externalQueue.splice(qi, 1);
+                if (!this._missingQueue.includes(tab)) this._missingQueue.push(tab);
+                missingChanged = true;
+              }
+              continue;
+            }
+            if (tab.fileMissing) {
+              // 文件被移回原路径或重新创建：清缺失标记，内容与内存不同则弹横幅询问是否重载
+              tab.fileMissing = false;
+              tab.fileMissingDismissed = false;
+              const mi = this._missingQueue.indexOf(tab);
+              if (mi !== -1) this._missingQueue.splice(mi, 1);
+              tab.fileMeta = meta;
+              let disk = null;
+              try { disk = await this.readFileNormalized(tab.filePath); } catch (e) { disk = null; }
+              if (disk !== null && disk !== tab.savedContent) {
+                tab.externalRecovered = true;
+                this.enqueueExternalChange(tab);
+              }
+              missingChanged = true;
               continue;
             }
             if (!tab.fileMeta) { tab.fileMeta = meta; continue; }
@@ -358,6 +468,10 @@
               }
               else tab.fileMeta = meta;
             }
+          }
+          if (missingChanged) {
+            this.updateTabDisplay();
+            this.updateExternalChangeBanner();
           }
           // 自动重载：先重载再统一提示（一轮至多一条状态栏文字，不弹层）
           if (autoReload.length) {

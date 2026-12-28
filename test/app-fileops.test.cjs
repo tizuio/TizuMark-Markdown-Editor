@@ -69,3 +69,42 @@ test('fileops: saveFile 对未保存标签先走 dialogSave 取路径再 write_f
   assert.strictEqual(ed.activeTab.filePath, 'C:/tmp/new.md', '保存后标签 filePath 应更新');
   cleanup(w);
 });
+
+test('fileops: fileMissing 标签保存须另存为，不写回失效原路径', async () => {
+  const calls = [];
+  const { w } = await buildEnv({
+    captureInitErr: true,
+    invokeImpl: async (cmd, args) => {
+      calls.push({ cmd, args });
+      if (cmd === 'plugin:dialog|save') return 'C:/tmp/rescued.md';
+      if (cmd === 'file_meta') return { mtime: 1, size: 5 };
+      return undefined;
+    },
+  });
+  await delay(300);
+  const ed = w.editor;
+  ed.updateTabDisplay = () => {};
+  ed.updatePreview = async () => {};
+  ed.setStatus = () => {};
+  ed.saveSession = () => {};
+
+  const active = ed.activeTab;
+  active.filePath = 'C:/moved/gone.md';
+  active.name = 'gone.md';
+  active.content = '# 内容';
+  active.savedContent = '# 内容';
+  active.fileMissing = true;
+  ed._missingQueue = [active];
+
+  await ed.saveFile();
+
+  const saveCall = calls.find(c => c.cmd === 'plugin:dialog|save');
+  assert.ok(saveCall, '缺失标签保存必须先弹另存为对话框');
+  const writes = calls.filter(c => c.cmd === 'write_file');
+  assert.strictEqual(writes.length, 1, '应只写一次盘');
+  assert.strictEqual(writes[0].args.path, 'C:/tmp/rescued.md', '应写新路径，不得写回失效原路径');
+  assert.strictEqual(active.filePath, 'C:/tmp/rescued.md', '标签路径应更新到新位置');
+  assert.strictEqual(active.fileMissing, false, '另存为成功后应清除 fileMissing 红标');
+  assert.strictEqual(ed._missingQueue.includes(active), false, '应从缺失队列移除');
+  cleanup(w);
+});

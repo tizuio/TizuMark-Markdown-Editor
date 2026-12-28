@@ -258,7 +258,7 @@
           <div class="view-mode-tabs" id="view-mode-tabs" role="tablist" aria-label="视图模式">
             <div class="view-mode-tab active" id="btn-view-preview" data-mode="preview" data-tip-key="viewModeReadTip" role="tab" aria-label="阅读模式"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span class="mode-name">阅读</span></div>
             <div class="view-mode-tab" id="btn-view-edit" data-mode="edit" data-tip-key="viewModeSourceTip" role="tab" aria-label="源码模式"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg><span class="mode-name">源码</span></div>
-            <div class="view-mode-tab" id="btn-view-wysiwyg" data-mode="wysiwyg" data-tip-key="viewModeWysiwygTip" role="tab" aria-label="实时预览模式"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg><span class="mode-name">实时预览</span><span class="beta-badge">beta</span></div>
+            <div class="view-mode-tab" id="btn-view-wysiwyg" data-mode="wysiwyg" data-tip-key="viewModeWysiwygTip" role="tab" aria-label="实时预览模式"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg><span class="mode-name">实时预览</span></div>
           </div>
           <button id="btn-reload" class="toolbar-btn" title="重新加载文件">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -387,6 +387,11 @@
         <button class="ecb-btn ecb-reload-all" type="button"></button>
         <button class="ecb-btn ecb-ignore-all" type="button"></button>
         <button class="ecb-btn ecb-auto" type="button"></button>
+        <!-- 文件被移动/删除（fileMissing）专用按钮，与「外部修改」共用横幅容器但不共用语义 -->
+        <button class="ecb-btn ecb-keep hidden" type="button"></button>
+        <button class="ecb-btn ecb-close hidden" type="button"></button>
+        <button class="ecb-btn ecb-keep-all hidden" type="button"></button>
+        <button class="ecb-btn ecb-close-all hidden" type="button"></button>
       </div>
     </div>
 

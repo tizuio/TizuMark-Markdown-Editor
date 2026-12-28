@@ -257,6 +257,34 @@ async function main() {
     assert(hidden, '重新加载后跨过轮询不应再次弹横幅');
   });
 
+  await runCase('7b. #135 文件缺失：真实移走 → 保留/标红 → 移回后提示恢复并重载', async () => {
+    const moved = path.join(EXPORT_DIR, 'moved-release-e2e.md');
+    fs.renameSync(note, moved);
+    await page.waitForFunction(() => {
+      const b = document.getElementById('external-change-banner');
+      return b && b.classList.contains('visible') && b.dataset.mode === 'missing';
+    }, { timeout: 10000 });
+    const ui = await page.evaluate(() => ({
+      msg: document.querySelector('#external-change-banner .ecb-msg').textContent,
+      red: !!document.querySelector('.tab.file-missing'),
+      keep: !document.querySelector('#external-change-banner .ecb-keep').classList.contains('hidden'),
+      close: !document.querySelector('#external-change-banner .ecb-close').classList.contains('hidden'),
+      reloadHidden: document.querySelector('#external-change-banner .ecb-reload').classList.contains('hidden'),
+    }));
+    assert(/已被移动或删除/.test(ui.msg) && ui.red && ui.keep && ui.close && ui.reloadHidden,
+      '文件移走后应显示缺失横幅与红色标签：' + JSON.stringify(ui));
+    await page.click('#external-change-banner .ecb-keep');
+    await page.waitForFunction(() => !document.getElementById('external-change-banner').classList.contains('visible'), { timeout: 5000 });
+    assert(await page.evaluate(() => !!document.querySelector('.tab.file-missing')), '保留后标签应仍标红');
+
+    fs.writeFileSync(note, fs.readFileSync(moved, 'utf8') + '\n恢复后新增\n', 'utf8');
+    fs.unlinkSync(moved);
+    await page.waitForFunction(() => document.getElementById('external-change-banner').dataset.mode === 'recovered', { timeout: 10000 });
+    await page.click('#external-change-banner .ecb-reload');
+    await page.waitForFunction(() => !document.getElementById('external-change-banner').classList.contains('visible'), { timeout: 10000 });
+    assert(fs.readFileSync(note, 'utf8').includes('恢复后新增'), '恢复后文件应存在且重载');
+  });
+
   await runCase('8. 真 Rust 跨文件搜索与全文检索', async () => {
     const r = await page.evaluate(async (ws) => {
       const names = await window.TauriApi.searchFiles({ path: ws });
@@ -280,24 +308,42 @@ async function main() {
     assert(shownW >= 230, '重开后真实宽度应 ≥230px，实际 ' + shownW);
   });
 
-  await runCase('10. #137 深色模式导出结果弹框无白闪', async () => {
+  await runCase('10. #137 深色模式导出进行中顶栏与结果弹框均无白闪', async () => {
     await page.evaluate(async () => {
       window.editor.settings.themeMode = 'dark';
       await window.editor.applyThemeMode();
     });
     await page.waitForTimeout(400);
-    await page.evaluate((p) => { window.__RELEASE_E2E_SAVE_PATH__ = p; }, path.join(EXPORT_DIR, 'dark-theme.html'));
+    await page.evaluate((p) => {
+      window.__RELEASE_E2E_SAVE_PATH__ = p;
+      const ed = window.editor;
+      const orig = ed._enterLightExport.bind(ed);
+      ed._enterLightExport = async () => {
+        await orig();
+        window.__releaseExportMid = {
+          headerBg: getComputedStyle(document.querySelector('header.header')).backgroundColor,
+          overlayBg: getComputedStyle(document.getElementById('tm-export-overlay')).backgroundColor,
+        };
+      };
+    }, path.join(EXPORT_DIR, 'dark-theme.html'));
     await page.evaluate(() => { window.__releaseExportPromise = window.editor.exportHTML(); });
     await page.waitForFunction(() => !document.getElementById('export-result-dialog').classList.contains('hidden'), { timeout: 60000 });
     const state = await page.evaluate(() => ({
       theme: document.documentElement.getAttribute('data-theme'),
       bg: getComputedStyle(document.body).backgroundColor,
+      mid: window.__releaseExportMid,
     }));
     await page.click('#export-result-cancel');
     await page.evaluate(async () => { await window.__releaseExportPromise; });
     assert(state.theme === 'dark', '弹框期间 data-theme 应为 dark，实际 ' + state.theme);
     const rgb = (state.bg.match(/\d+/g) || []).map(Number);
     assert(rgb.length >= 3 && (rgb[0] + rgb[1] + rgb[2]) < 300, '弹框期间 body 应为深色，实际 ' + state.bg);
+    const isDark = (s) => {
+      const n = (s || '').match(/\d+/g);
+      return n && n.length >= 3 && (+n[0] + +n[1] + +n[2]) < 300;
+    };
+    assert(state.mid && isDark(state.mid.headerBg) && isDark(state.mid.overlayBg),
+      '导出进行中顶栏与遮罩应保持深色（顶栏需固化当前主题）：' + JSON.stringify(state.mid));
   });
 
   await runCase('11. #136 自定义字体同步到预览 CSS 变量与计算字体', async () => {
@@ -332,6 +378,42 @@ async function main() {
       results[ext] = fs.statSync(out).size;
     }
     console.log('       导出文件大小：' + JSON.stringify(results));
+  });
+
+  await runCase('13. 拖动侧边栏宽度时收缩按钮实时贴合边框', async () => {
+    await page.evaluate(() => {
+      window.editor.settings.sidebarHidden = false;
+      window.editor.applySidebarState();
+    });
+    const r = await page.locator('#outline-resizer').boundingBox();
+    assert(r && r.width > 0, '侧边栏拖动条应可见');
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 80, y, { steps: 1 });
+    const s = await page.evaluate(() => ({
+      w: document.getElementById('outline-sidebar').getBoundingClientRect().width,
+      right: document.getElementById('outline-sidebar').getBoundingClientRect().right,
+      btnLeft: document.getElementById('sidebar-float-btn').getBoundingClientRect().left,
+    }));
+    await page.mouse.up();
+    assert(s.w > 300, '拖动应真实改变侧边栏宽度，实际 ' + s.w);
+    assert(Math.abs(s.btnLeft - s.right) <= 1, `拖动中按钮应即时贴合边框（滞后 ${Math.abs(s.btnLeft - s.right).toFixed(1)}px）`);
+    // 点击收缩/展开同样必须同帧贴合（按钮 left 不得有缓动）
+    const c = await page.evaluate(() => {
+      document.getElementById('sidebar-float-btn').click();
+      const sb = document.getElementById('outline-sidebar').getBoundingClientRect();
+      const btn = document.getElementById('sidebar-float-btn').getBoundingClientRect();
+      return { right: sb.right, btnLeft: btn.left };
+    });
+    assert(Math.abs(c.btnLeft - c.right) <= 1, `点击收缩时按钮应即时贴合边框（滞后 ${Math.abs(c.btnLeft - c.right).toFixed(1)}px）`);
+    const e = await page.evaluate(() => {
+      document.getElementById('sidebar-float-btn').click();
+      const sb = document.getElementById('outline-sidebar').getBoundingClientRect();
+      const btn = document.getElementById('sidebar-float-btn').getBoundingClientRect();
+      return { right: sb.right, btnLeft: btn.left };
+    });
+    assert(Math.abs(e.btnLeft - e.right) <= 1, `点击展开时按钮应即时贴合边框（滞后 ${Math.abs(e.btnLeft - e.right).toFixed(1)}px）`);
   });
 
   console.log(`\n[release-e2e] ${passed} 通过 / ${failed} 失败（真实后端目录 ${TMP_ROOT}）`);

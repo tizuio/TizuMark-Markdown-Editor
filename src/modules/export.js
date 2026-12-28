@@ -351,18 +351,19 @@
         clone.querySelectorAll('.katex-mathml').forEach((el) => el.remove());
         return clone;
       },
-      // 导出遮罩属于 UI、不属于导出物：_enterLightExport() 会把 html 的 data-theme 临时
-      // 切成 light（导出物一律亮色）。若遮罩只继承 html 变量，暗色主题下导出会中途闪成亮色、
+      // 导出遮罩/顶栏属于 UI、不属于导出物：_enterLightExport() 会把 html 的 data-theme 临时
+      // 切成 light（导出物一律亮色）。若遮罩或顶栏只继承 html 变量，暗色主题下导出会中途闪成亮色、
       // 退出时再闪回去。CSS 的 [data-theme] / [data-color-scheme] 规则不限定元素，
-      // 把「软件当前主题」固化到遮罩自身，即可在遮罩作用域内解析出对应配色变量，
-      // 后续 html 切亮/还原都不影响它。并发导出时优先取亮色上下文保存的快照。
-      _applyExportOverlayTheme(overlay) {
+      // 把「软件当前主题」固化到遮罩与顶栏自身，即可在其作用域内解析出对应配色变量，
+      // 后续 html 切亮/还原都不影响它（顶栏 z-index 10002 浮在遮罩之上，#137 顶栏白条根因）。
+      // 并发导出时优先取亮色上下文保存的快照。
+      _applyExportOverlayTheme(el) {
         const root = document.documentElement;
         const snap = this._lightExportSnapshot;
         const theme = (snap && snap.theme) || root.getAttribute('data-theme')
           || (this.isDark ? 'dark' : 'light');
-        overlay.setAttribute('data-theme', theme);
-        overlay.setAttribute('data-color-scheme',
+        el.setAttribute('data-theme', theme);
+        el.setAttribute('data-color-scheme',
           root.getAttribute('data-color-scheme') || 'default');
       },
       // 导出遮罩：长图 / HTML / PDF 三条链路共用。三处都自己拼 overlay 会各写一套 z-index
@@ -377,6 +378,9 @@
         overlay.style.cssText = 'position:fixed;inset:0;z-index:10001;display:flex;flex-direction:column;'
           + 'align-items:center;justify-content:center;background:var(--bg-primary);cursor:progress;';
         this._applyExportOverlayTheme(overlay);
+        // 顶栏抬升在遮罩之上（z-index 10002）：同步固化当前主题，否则切亮导出上下文时顶部白条
+        const header = document.querySelector('header.header');
+        if (header) this._applyExportOverlayTheme(header);
         if (!document.getElementById('tm-export-overlay-style')) {
           const s = document.createElement('style');
           s.id = 'tm-export-overlay-style';
@@ -399,6 +403,12 @@
       _hideExportOverlay() {
         const old = document.getElementById('tm-export-overlay');
         if (old && old.parentNode) old.parentNode.removeChild(old);
+        // 与 _showExportOverlay 成对：撤顶栏固化主题，恢复继承 html 当前主题
+        const header = document.querySelector('header.header');
+        if (header) {
+          header.removeAttribute('data-theme');
+          header.removeAttribute('data-color-scheme');
+        }
         // 与 _showExportOverlay 的挂类成对：遮罩撤了顶栏抬升也要撤
         document.body.classList.remove('tm-export-active');
       },

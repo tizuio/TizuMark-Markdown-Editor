@@ -97,6 +97,36 @@ test('file-ops: fileTreePaste 复制同名冲突自动加 (n) 后缀（走 Tauri
   } finally { cleanup(w); }
 });
 
+test('file-ops: 剪切移动同步打开的 tab（含 \\ 反斜杠路径写法），反馈走状态栏', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    const statuses = [];
+    stubUi(ed);
+    ed.setStatus = (m) => statuses.push(String(m));
+    w.TauriApi.movePath = async (args) => { w.__lastMove = args; };
+    w.TauriApi.listDir = async () => []; // pathExists：目标无同名
+    // 2026-12-28 真机 bug：经 OS 入口打开的 tab 路径是反斜杠写法，与文件树的正斜杠
+    // clip.path 精确匹配失败 → 标签不跟随 → 轮询对旧路径误报「文件已被移动或删除」。
+    // 修复口径：_pathKey 比较。正斜杠与反斜杠两种写法都必须同步。
+    ed.tabs = [{ filePath: 'C:\\ws\\a.md', name: 'a.md', content: 'x', savedContent: 'x' }];
+    ed._fileTreeCtx = { path: 'C:/ws/docs', isDir: true };
+    ed._fileClipboard = { op: 'cut', path: 'C:/ws/a.md', isDir: false };
+    await ed.fileTreePaste();
+    assert.strictEqual(w.__lastMove.from, 'C:/ws/a.md', '应经 TauriApi.movePath 移动');
+    assert.strictEqual(w.__lastMove.to, 'C:/ws/docs/a.md');
+    assert.strictEqual(ed.tabs[0].filePath, 'C:/ws/docs/a.md', '反斜杠路径写法的 tab 也应同步新路径');
+    assert.ok(statuses.some(s => s.includes(ed.t('filePasteDone')) && s.includes('a.md')),
+      '移动成功反馈应走状态栏（toast 已按用户要求撤掉）：' + JSON.stringify(statuses));
+
+    // 正斜杠写法（树内直接打开）同样同步
+    ed.tabs = [{ filePath: 'C:/ws/docs/a.md', name: 'a.md', content: 'x', savedContent: 'x' }];
+    ed._fileClipboard = { op: 'cut', path: 'C:/ws/docs/a.md', isDir: false };
+    ed._fileTreeCtx = { path: 'C:/ws', isDir: true };
+    await ed.fileTreePaste();
+    assert.strictEqual(ed.tabs[0].filePath, 'C:/ws/a.md', '正斜杠路径写法的 tab 应同步新路径');
+  } finally { cleanup(w); }
+});
+
 test('file-ops: fileTreeRename 走 TauriApi.renamePath 并同步更新打开的 tab', async () => {
   const { w, ed } = await makeEditor();
   try {

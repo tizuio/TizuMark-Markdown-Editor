@@ -118,10 +118,10 @@ test('dnd: 文件拖到文件夹 → movePath(from,to=文件夹/文件名)，状
     assert.strictEqual(calls.length, 1, '应经 TauriApi.movePath 移动一次');
     assert.strictEqual(calls[0].from, '/root/a.md');
     assert.strictEqual(calls[0].to, '/root/docs/a.md');
-    assert.ok(statuses.some(s => String(s).includes(ed.t('fileMoveDone'))), '状态应提示「已移动」');
+    assert.ok(statuses.some(s => String(s).includes(ed.t('fileMoveDone'))), '状态应提示「已移动」（toast 已按用户要求撤掉）');
     assert.strictEqual(ed._fileClipboard, null, '剪切粘贴成功后剪贴板应清空');
     assert.strictEqual(ed.tabs[0].filePath, '/root/docs/a.md', '打开中的 tab 应同步新路径');
-    assert.strictEqual(toasts.length, 0, '成功路径不应有错误 toast');
+    assert.strictEqual(toasts.length, 0, '成功路径不应有 toast');
     assert.strictEqual(w.document.querySelector('.tree-drag-ghost'), null, '结束应移除影子');
     assert.strictEqual(w.document.body.style.cursor, '', '结束应还原光标');
     assert.ok(!dirRow.classList.contains('drop-target') || !dirRow.isConnected, '结束应清掉目标高亮');

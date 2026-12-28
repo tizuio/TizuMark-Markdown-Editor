@@ -50,9 +50,9 @@ test('轮询检测分流：自动重载要求「设置开启 且 tab 非脏」�
     /this\.settings\s*&&\s*this\.settings\.autoReloadExternal\s*&&\s*!tab\.isModified/,
     '自动重载条件必须同时含 autoReloadExternal 与 !tab.isModified（脏 tab 保护）');
   assert.match(notifyJs, /autoReload\.push\(tab\)/, '满足条件的变更进入自动重载收集桶');
-  // 文件被删除分支不得自动重载（reloadTabFromDisk 会报 IO 错）
-  const deletedBranch = notifyJs.match(/if\s*\(tab\.fileMeta\s*!==\s*null\s*&&\s*!tab\.pendingExternalChange\)\s*this\.enqueueExternalChange\(tab\);/);
-  assert.ok(deletedBranch, '文件被删除时仍走 enqueueExternalChange（横幅确认）');
+  // 文件被删除走独立 fileMissing 状态：不自动重载、不复用 enqueueExternalChange
+  assert.match(notifyJs, /tab\.fileMissing\s*=\s*true/, '文件被删除应标 fileMissing 独立状态');
+  assert.match(notifyJs, /_missingQueue\.push\(tab\)/, '文件缺失应入 _missingQueue');
 });
 
 test('i18n 三语含自动重载与表格换行文案', () => {

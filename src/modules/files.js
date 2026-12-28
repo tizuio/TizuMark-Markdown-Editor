@@ -48,9 +48,16 @@
           // 重载成功后编辑器已与磁盘一致：清掉「外部已修改」标记与提示条，
           // 否则从工具栏/菜单重载后横幅仍停在原处（横幅入口由 dismissExternalChange 负责出队）
           tab.pendingExternalChange = false;
+          tab.externalRecovered = false;
+          tab.fileMissing = false;
+          tab.fileMissingDismissed = false;
           if (Array.isArray(this._externalQueue)) {
             const qi = this._externalQueue.indexOf(tab);
             if (qi !== -1) this._externalQueue.splice(qi, 1);
+          }
+          if (Array.isArray(this._missingQueue)) {
+            const mi = this._missingQueue.indexOf(tab);
+            if (mi !== -1) this._missingQueue.splice(mi, 1);
           }
           await this.refreshFileMeta(tab);
           this.updateExternalChangeBanner();
@@ -414,6 +421,16 @@
         }
   
         await Promise.all(this.tabs.map(t => this.refreshFileMeta(t)));
+        // 会话恢复时若原路径已不存在（被移动/删除），统一进「文件缺失」态而非静默载入缓存
+        if (!Array.isArray(this._missingQueue)) this._missingQueue = [];
+        for (const t of this.tabs) {
+          if (t.filePath && t.fileMeta === null) {
+            t.fileMissing = true;
+            t.fileMissingDismissed = false;
+            t.pendingExternalChange = false;
+            if (!this._missingQueue.includes(t)) this._missingQueue.push(t);
+          }
+        }
   
         // 同 switchTab：setValue 会同步触发 scroll / cursorActivity 事件，污染 activeTab.scrollPos / cursorPos，先取快照
         const restoreCursor = (active && active.cursorPos) || { line: 0, ch: 0 };
@@ -425,6 +442,7 @@
         this.cm.clearHistory();
         this.updateTabBar();
         this.updateTabDisplay();
+        this.updateExternalChangeBanner();
         this.syncViewModeToTab();
         // 会话恢复也要按后缀重算高亮：否则重启后 txt 仍带 gfm 高亮
         this._applyCodeMode(active && active.filePath && window.FileTypes && window.FileTypes.extOf
@@ -629,6 +647,7 @@
         this.cm.clearHistory();
         this.updateTabBar();
         this.updateTabDisplay();
+        this.updateExternalChangeBanner();
         this.syncViewModeToTab();
         this._applyCodeMode(active.filePath && window.FileTypes && window.FileTypes.extOf
           ? window.FileTypes.extOf(active.filePath) : '');
@@ -1118,7 +1137,9 @@
         if (await this.pathExists(newPath)) { this.showToast(this.t('nameExists'), 'danger'); return; }
         try {
           await TauriApi.renamePath({ from: ctx.path, to: newPath });
-          const tab = this.tabs.find(t => t.filePath === ctx.path);
+          // 标签路径可能带 \ 或大小写不同（经 OS 入口打开的 tab），统一走 _pathKey 比较；
+          // 漏匹配会让标签停在旧路径 → 轮询误报「文件已被移动或删除」
+          const tab = this.tabs.find(t => t.filePath && this._pathKey(t.filePath) === this._pathKey(ctx.path));
           if (tab) {
             tab.filePath = newPath;
             tab.name = newName;
@@ -1188,7 +1209,8 @@
         if (!ok) return;
         try {
           await TauriApi.removePath({ path: ctx.path });
-          const tabIdx = this.tabs.findIndex(t => t.filePath === ctx.path);
+          // 标签路径可能带 \ 或大小写不同（经 OS 入口打开的 tab），统一走 _pathKey 比较
+          const tabIdx = this.tabs.findIndex(t => t.filePath && this._pathKey(t.filePath) === this._pathKey(ctx.path));
           if (tabIdx >= 0) await this.closeTab(tabIdx);
           this.renderFolderTree();
           this.setStatus(this.t('fileDelete') + ': ' + name);
@@ -1264,7 +1286,10 @@
         try {
           if (clip.op === 'cut') {
             await TauriApi.movePath({ from: clip.path, to: dstPath });
-            const tab = this.tabs.find(t => t.filePath === clip.path);
+            // 标签路径可能带 \ 或大小写不同（经 OS 入口打开的 tab，如 README.md 那种
+            // 反斜杠写法），统一走 _pathKey 比较；漏匹配会让标签停在旧路径 → 轮询
+            // 对旧位置报「文件已被移动或删除」（2026-12-28 真机 screenshot→根目录必现）
+            const tab = this.tabs.find(t => t.filePath && this._pathKey(t.filePath) === this._pathKey(clip.path));
             if (tab) {
               tab.filePath = dstPath;
               this.updateTabBar();
@@ -1875,6 +1900,10 @@
           this.showToast(this.t('locateNoActiveFile'));
           return;
         }
+        if (this.activeTab && this.activeTab.fileMissing) {
+          this.showToast(this.t('locateFileMissing'));
+          return;
+        }
         if (!this.workspaceFolder || !this._relativeTreeSegments(filePath, this.workspaceFolder)) {
           this.showToast(this.t('locateNotInWorkspace'));
           return;
@@ -1971,9 +2000,10 @@
         try {
           const tab = this.activeTab;
           const wasUntitled = !tab.filePath;
+          const isMissing = !!tab.fileMissing;
           let path = tab.filePath;
           let renamed = false;
-          if (!path) {
+          if (!path || isMissing) {
             const picked = await dialogSave({
               filters: [
                 { name: 'Markdown', extensions: ['md'] },
@@ -1982,7 +2012,7 @@
               ]
             });
             if (!picked) return;
-            // 未命名标签首次保存 = 新建语义：遇同名自动追加序号 + 后端原子防覆盖
+            // 未命名标签首次保存 / 已丢失标签另存为 = 新建语义：遇同名自动追加序号 + 后端原子防覆盖
             path = await this.writeNewFileSafe(picked, tab.content);
             renamed = path !== picked;
           } else {
@@ -1992,6 +2022,15 @@
           tab.filePath = path;
           tab.name = this.baseName(path);
           tab.savedContent = tab.content;
+          if (isMissing) {
+            tab.fileMissing = false;
+            tab.fileMissingDismissed = false;
+            if (Array.isArray(this._missingQueue)) {
+              const mi = this._missingQueue.indexOf(tab);
+              if (mi !== -1) this._missingQueue.splice(mi, 1);
+            }
+            this.updateExternalChangeBanner();
+          }
           if (window.FileTypes && window.FileTypes.classifyFile) tab.kind = window.FileTypes.classifyFile(path);
           if (renamed) {
             this.updateTabBar();
