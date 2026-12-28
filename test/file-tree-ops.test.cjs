@@ -520,3 +520,100 @@ test('file-ops: 文件树空白处右键应弹出菜单（stopPropagation 防 do
     assert.ok(ed._fileTreeCtx && ed._fileTreeCtx.isBlank === true, '右键上下文应为空白态');
   } finally { cleanup(w); }
 });
+
+// ---------- 剪切态视觉标记（Windows 资源管理器同款：Ctrl+X 后源节点整行半透明） ----------
+function addTreeNode(w, path, isDir) {
+  const treeEl = w.document.getElementById('folder-tree');
+  const node = w.document.createElement('div');
+  node.className = 'tree-node ' + (isDir ? 'tree-folder' : 'tree-file');
+  node.dataset.path = path;
+  const row = w.document.createElement('div');
+  row.className = 'tree-row';
+  node.appendChild(row);
+  treeEl.appendChild(node);
+  return node;
+}
+
+test('file-ops: 剪切后源节点挂 tree-cut 半透明标记，复制顶掉剪切后标记清除', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    stubUi(ed);
+    const node = addTreeNode(w, '/ws/a.md', false);
+    addTreeNode(w, '/ws/b.md', false);
+    ed._fileTreeCtx = { path: '/ws/a.md', isDir: false };
+    ed.fileTreeCut();
+    assert.strictEqual(node.classList.contains('tree-cut'), true, '剪切后源节点应有 tree-cut 标记');
+    assert.strictEqual(w.document.querySelectorAll('.tree-node.tree-cut').length, 1, '只有被剪切的节点有标记');
+    // 复制另一个文件：复制顶掉剪切，标记应清除
+    ed._fileTreeCtx = { path: '/ws/b.md', isDir: false };
+    ed.fileTreeCopy();
+    assert.strictEqual(w.document.querySelectorAll('.tree-node.tree-cut').length, 0,
+      '复制顶掉剪切后 tree-cut 标记应被清除');
+  } finally { cleanup(w); }
+});
+
+test('file-ops: 剪切粘贴成功后剪贴板清空、标记清除', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    stubUi(ed);
+    addTreeNode(w, 'C:/ws/a.md', false);
+    w.TauriApi.movePath = async () => {};
+    w.TauriApi.listDir = async () => []; // pathExists：目标无同名
+    ed._fileTreeCtx = { path: 'C:/ws/docs', isDir: true };
+    ed._fileClipboard = { op: 'cut', path: 'C:/ws/a.md', isDir: false };
+    // 先模拟挂标（剪切动作已完成的状态）
+    ed._applyTreeCutMark();
+    assert.strictEqual(w.document.querySelectorAll('.tree-node.tree-cut').length, 1);
+    await ed.fileTreePaste();
+    assert.strictEqual(ed._fileClipboard, null, '剪切粘贴成功后剪贴板应清空');
+    assert.strictEqual(w.document.querySelectorAll('.tree-node.tree-cut').length, 0,
+      '粘贴成功后 tree-cut 标记应被清除');
+  } finally { cleanup(w); }
+});
+
+test('file-ops: 树重建（renderFolderTree）按剪贴板恢复 tree-cut 标记', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    // 注意：不能用 stubUi（它把 renderFolderTree 桩成空函数），只桩渲染外的副作用
+    ed.showToast = () => {};
+    ed.setStatus = () => {};
+    ed.saveSession = () => {};
+    ed.workspaceFolder = 'C:/ws';
+    w.TauriApi.listDir = async () => ([
+      { name: 'a.md', path: 'C:/ws/a.md', is_dir: false },
+      { name: 'b.md', path: 'C:/ws/b.md', is_dir: false },
+    ]);
+    ed._fileClipboard = { op: 'cut', path: 'C:/ws/a.md', isDir: false };
+    await ed.renderFolderTree();
+    const marked = w.document.querySelectorAll('.tree-node.tree-cut');
+    assert.strictEqual(marked.length, 1, '重建后应恰好恢复一个剪切标记');
+    assert.strictEqual(marked[0].dataset.path, 'C:/ws/a.md', '标记应落在被剪切的节点上');
+    // 清空剪贴板后重建：不应再有标记
+    ed._fileClipboard = null;
+    await ed.renderFolderTree();
+    assert.strictEqual(w.document.querySelectorAll('.tree-node.tree-cut').length, 0,
+      '剪贴板清空后重建不应有标记');
+  } finally { cleanup(w); }
+});
+
+test('file-ops: 剪切目录只标记目录节点本身，子项不跟随变淡（Windows 口径）', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    stubUi(ed);
+    const dirNode = addTreeNode(w, '/ws/docs', true);
+    addTreeNode(w, '/ws/docs/inner.md', false);
+    ed._fileTreeCtx = { path: '/ws/docs', isDir: true };
+    ed.fileTreeCut();
+    assert.strictEqual(dirNode.classList.contains('tree-cut'), true, '目录节点应有标记');
+    // CSS 选择器为 .tree-node.tree-cut > .tree-row（直接子行），子项节点不带类，
+    // 这里从状态层断言：只有目录节点带 tree-cut，子节点不带
+    const marked = w.document.querySelectorAll('.tree-node.tree-cut');
+    assert.strictEqual(marked.length, 1, '只有目录节点带标记');
+    assert.strictEqual(marked[0].classList.contains('tree-folder'), true, '带标记的是目录节点');
+    // 静态断言 CSS 用直接子选择器，防止误写成后代选择器把子项也淡掉
+    const css = require('fs').readFileSync(
+      require('path').join(__dirname, '..', 'src', 'styles.css'), 'utf8');
+    assert.ok(/\.tree-node\.tree-cut\s*>\s*\.tree-row\s*\{/.test(css),
+      'styles.css 应使用 > 直接子选择器限定只淡化节点自身行');
+  } finally { cleanup(w); }
+});

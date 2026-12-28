@@ -1218,11 +1218,28 @@
           this.showToast(this.t('fileDeleteFailed') + ': ' + e, 'danger');
         }
       },
+      // 剪切态视觉标记（Windows 资源管理器同款）：被剪切的节点整行半透明。
+      // 剪贴板状态是唯一事实源——挂/清类只在这里做，树的任何重建路径
+      // （renderFolderLevel 建节点时）按剪贴板重新挂，刷新/展开都不会丢标记。
+      _applyTreeCutMark() {
+        const treeEl = document.getElementById('folder-tree');
+        if (!treeEl) return;
+        treeEl.querySelectorAll('.tree-node.tree-cut').forEach((n) => n.classList.remove('tree-cut'));
+        const clip = this._fileClipboard;
+        if (!clip || clip.op !== 'cut') return;
+        const key = this._pathKey(clip.path);
+        treeEl.querySelectorAll('.tree-node').forEach((n) => {
+          if (n.dataset && n.dataset.path && this._pathKey(n.dataset.path) === key) {
+            n.classList.add('tree-cut');
+          }
+        });
+      },
       fileTreeCut() {
         const ctx = this._fileTreeCtx;
         if (!ctx) return;
         this._fileClipboard = { op: 'cut', path: ctx.path, isDir: ctx.isDir };
         this.setStatus(this.t('fileCutDone') + ': ' + this.baseName(ctx.path));
+        this._applyTreeCutMark();
         // 操作完成后清除文件树上下文，避免残留的 _fileTreeCtx 继续劫持编辑器/预览区的
         // Ctrl+C/V（见 fileTreeCopyPath 的同类处理）：用户复制/剪切文件后回到正文 Ctrl+V
         // 不应被 fileTreePaste 当成文件粘贴。
@@ -1233,6 +1250,7 @@
         if (!ctx) return;
         this._fileClipboard = { op: 'copy', path: ctx.path, isDir: ctx.isDir };
         this.setStatus(this.t('fileCopyDone') + ': ' + this.baseName(ctx.path));
+        this._applyTreeCutMark(); // 复制会顶掉之前的剪切：同步清掉半透明标记
         // 同上：复制完成后清除上下文，避免残留劫持编辑器/预览区的 Ctrl+C/V。
         this._fileTreeCtx = null;
       },
@@ -1300,6 +1318,7 @@
             await TauriApi.copyPath({ from: clip.path, to: dstPath });
           }
           this.expandedFolders.add(targetDir);
+          this._applyTreeCutMark(); // 剪切粘贴成功后剪贴板已清空：立即撤掉半透明标记（重建渲染会兜底）
           this.renderFolderTree();
           this.setStatus(
             (opts.source === 'drag' ? this.t('fileMoveDone') : this.t('filePasteDone'))
@@ -1580,6 +1599,7 @@
         }
         this._treeDragPrevClipboard = null;
         this._treeDragPrevCtx = null;
+        this._applyTreeCutMark(); // 按恢复后（或清空后）的剪贴板同步半透明标记
         if (wasActive) {
           // 拖拽结束（无论成败）后紧随的 click 落在源行会误开文件/误切目录 → 抑制一次
           this._treeDragSuppressClick = true;
@@ -1734,6 +1754,12 @@
           const node = document.createElement('div');
           node.className = 'tree-node ' + (entry.is_dir ? 'tree-folder' : 'tree-file');
           node.dataset.path = entry.path;
+          // 树重建（刷新/展开/粘贴/删除后）时按剪贴板恢复剪切态半透明标记
+          const cutClip = this._fileClipboard;
+          if (cutClip && cutClip.op === 'cut' && cutClip.path
+              && this._pathKey(cutClip.path) === this._pathKey(entry.path)) {
+            node.classList.add('tree-cut');
+          }
           node.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             e.stopPropagation();

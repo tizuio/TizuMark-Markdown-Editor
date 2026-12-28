@@ -182,7 +182,7 @@ test('静态契约：两套遮罩都不得回退到半透明黑底或写死白�
   assert.ok(!EXPORT_SRC.includes('pdf-loading-style'), '手写 DOCX 遮罩（pdf-loading-style）已并入共用实现，不得复活');
   assert.ok(!EXPORT_SRC.includes('.tm-export-text{color:#fff'), '共用遮罩文字不得写死白色');
   assert.ok(EXPORT_SRC.includes('_applyExportOverlayTheme(overlay)'), '主题固化入口必须存在');
-  const helper = sliceFn('_applyExportOverlayTheme(overlay) {', '_showExportOverlay(text) {');
+  const helper = sliceFn('_applyExportOverlayTheme(el) {', '_showExportOverlay(text) {');
   assert.ok(helper.includes('_lightExportSnapshot') && helper.includes('data-color-scheme'),
     '主题固化必须覆盖并发快照与配色方案');
 });

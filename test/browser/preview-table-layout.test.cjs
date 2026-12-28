@@ -49,7 +49,8 @@ const NARROW = `<table><thead><tr><th>情形</th><th>给付比例</th></tr></the
 <tr><td>第三种情形</td><td>100%</td></tr>
 <tr><td>第四种情形</td><td>100%</td></tr></tbody></table>`;
 
-// 宽表：max-content 超过 100%，必须仍可横向滚动（不得撑破预览区 / 不得丢内容）
+// 宽表：max-content 超过 100%。「表格长内容自动换行」功能（2026-12-26，默认开）改变了宽表
+// 的预期行为：默认换行收窄不出横向滚动条；关闭该设置后回到横向滚动。两种模式都断言。
 const WIDE = `<table><thead><tr>${Array.from({ length: 8 }, (_, i) => `<th>列标题${i + 1}</th>`).join('')}</tr></thead><tbody>
 <tr>${Array.from({ length: 8 }, () => '<td>ABCDEFGHIJKLMNOPQRSTUVWXYZ-这一格内容很长</td>').join('')}</tr>
 <tr>${Array.from({ length: 8 }, (_, i) => `<td>值 ${i + 1}</td>`).join('')}</tr></tbody></table>`;
@@ -122,15 +123,36 @@ function assert(name, cond, detail) {
     narrow.display === 'block' && narrow.overflowX === 'auto',
     `display=${narrow.display}, overflow-x=${narrow.overflowX}`));
 
-  // ② 宽表：max-content 超过可用宽度时仍可横向滚动
+  // ② 宽表（自动换行默认开）：overflow-wrap:anywhere 建立断行机会，内容换行收窄，
+  //    不出横向滚动条、不撑破预览区（2026-12-26 起的新预期；旧预期=必须滚动已废弃）
   await setContent(WIDE);
   await new Promise(r => setTimeout(r, 180));
   const wide = await metrics();
-  bump(assert('宽表：超出预览区时仍可横向滚动（不撑破、不丢内容）',
-    wide.scrollW > wide.clientW + 2 && wide.tableW <= wide.previewW + 2,
+  bump(assert('宽表（自动换行默认开）：内容换行收窄，不横向滚动、不撑破预览区',
+    wide.scrollW <= wide.clientW + 2 && wide.tableW <= wide.previewW + 2,
     `scrollWidth ${wide.scrollW} / clientWidth ${wide.clientW} / 外框 ${wide.tableW}px`));
 
-  // ③ WYSIWYG 包裹盒：表盒 = 网格宽，表格工具定位口径不变
+  // ③ 关闭「表格长内容自动换行」（移除 .table-wrap-long）：回到旧行为，宽表仍可横向滚动
+  const wideOff = await page.evaluate((html) => {
+    document.body.classList.remove('table-wrap-long');
+    document.getElementById('preview').classList.remove('table-wrap-long');
+    const p = document.getElementById('preview');
+    p.innerHTML = html;
+    return new Promise(r => setTimeout(() => {
+      const t = p.querySelector('table');
+      r({
+        previewW: Math.round(p.getBoundingClientRect().width),
+        tableW: Math.round(t.getBoundingClientRect().width),
+        clientW: t.clientWidth,
+        scrollW: t.scrollWidth,
+      });
+    }, 180));
+  }, WIDE);
+  bump(assert('宽表（关闭自动换行）：仍可横向滚动（不撑破、不丢内容）',
+    wideOff.scrollW > wideOff.clientW + 2 && wideOff.tableW <= wideOff.previewW + 2,
+    `scrollWidth ${wideOff.scrollW} / clientWidth ${wideOff.clientW} / 外框 ${wideOff.tableW}px`));
+
+  // ④ WYSIWYG 包裹盒：表盒 = 网格宽，表格工具定位口径不变
   await setContent(WRAP);
   await new Promise(r => setTimeout(r, 180));
   const wrapped = await metrics();

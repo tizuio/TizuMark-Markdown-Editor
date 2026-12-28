@@ -6252,6 +6252,13 @@ body.is-resizing-row .sidebar-h-resizer {
   opacity: 0.45;
 }
 
+/* 剪切态视觉标记（Windows 资源管理器同款）：Ctrl+X / 剪切菜单后源节点整行半透明，
+   粘贴成功 / 复制顶掉 / 拖拽恢复快照后由 _applyTreeCutMark 撤类恢复。
+   只作用于节点自身的行（> .tree-row）——剪切目录时其子项不跟随变淡 */
+.tree-node.tree-cut > .tree-row {
+  opacity: 0.45;
+}
+
 .tree-row.drop-target {
   background-color: var(--accent-subtle);
   color: var(--accent-color);
