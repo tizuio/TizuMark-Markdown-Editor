@@ -140,6 +140,10 @@ test('folder-sort: formatFileSize 自适应单位', async () => {
     assert.strictEqual(ed.formatFileSize(1536), '1.5 KB');
     assert.strictEqual(ed.formatFileSize(2 * 1024 * 1024), '2.0 MB');
     assert.strictEqual(ed.formatFileSize(Math.round(1.2 * 1024 * 1024 * 1024)), '1.2 GB');
+    // 接近 1 MB / 1 GB 的大小按显示精度进位，不显示 "1024 KB" / "1024 MB"
+    assert.strictEqual(ed.formatFileSize(1048500), '1.0 MB');
+    assert.strictEqual(ed.formatFileSize(1073741000), '1.0 GB');
+    assert.strictEqual(ed.formatFileSize(1047000), '1022 KB');
   } finally { cleanup(w); }
 });
 
