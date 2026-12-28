@@ -39,6 +39,8 @@ jobs:
 
       # npm test 的 pretest 钩子会自动执行 build:renderer 构建 unified-bundle，
       # 之后 run-tests.cjs 跑全部 test/*.test.cjs（含需 eval bundle 的集成用例）。
+      # 全量模式强制真跑浏览器测试（不允许静默 SKIP）：ubuntu-latest 预装 Chrome，
+      # scripts/e2e-playwright.cjs 跨平台探测 CHROME_PATH / /usr/bin/google-chrome / chromium。
       - name: Run tests
         run: npm test
 

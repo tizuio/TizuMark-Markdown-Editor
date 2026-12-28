@@ -205,7 +205,7 @@ test('exportPDF: 主路径 printStyle 重注入 --font-code-preview（用户代�
     assert.ok(printed, 'PrintToPdf 未被调用');
     assert.ok(printStyleText !== null, '打印样式缺失');
     assert.ok(
-      /#pdf-print-root\s*\{\s*--font-code-preview:\s*"Consolas";?\s*\}/.test(printStyleText),
+      /#pdf-print-root\s*\{[^}]*--font-code-preview:\s*"Consolas";?[^}]*\}/.test(printStyleText),
       `printStyle 应含 #pdf-print-root { --font-code-preview: "Consolas" }，实际：${printStyleText}`,
     );
   });
@@ -223,11 +223,50 @@ test('exportPDF: 回退打印帧 printCSS 重注入 --font-code-preview', async 
       const doc = captured[0].srcdoc || '';
       assert.ok(doc.length > 0, '打印帧 srcdoc 为空');
       assert.ok(
-        /\.preview-content\s*\{\s*--font-code-preview:\s*"Consolas";?\s*\}/.test(doc),
+        /\.preview-content\s*\{[^}]*--font-code-preview:\s*"Consolas";?[^}]*\}/.test(doc),
         '回退帧 printCSS 应含 .preview-content { --font-code-preview: "Consolas" }',
       );
     } finally {
       restore();
     }
+  });
+});
+
+// 回归 #136：PDF/PNG 等导出容器必须把用户字体栈下发到 --font-preview（CSS 变量），
+// 而不是给容器挂 inline font-family（后者会盖过 pre/code 的 --font-code-preview，
+// 见 export-pdf-font.test.cjs:122 的护栏）。styles.css 中正文规则普遍引用 var(--font-preview)，
+// 旧实现导出容器丢失该变量 → 自定义字体回退到默认系统栈。
+test('export #136: 用户字体经 --font-preview 贯通预览与 PDF/PNG/HTML 导出容器', async () => {
+  const exportJs = fs.readFileSync(path.join(__dirname, '../src/modules/export.js'), 'utf8');
+  const fontJs = fs.readFileSync(path.join(__dirname, '../src/modules/font.js'), 'utf8');
+  const enter = (marker, end) => {
+    const a = exportJs.indexOf(marker);
+    const b = end ? exportJs.indexOf(end, a) : exportJs.length;
+    assert.ok(a > 0 && b > a, `定位失败：${marker}`);
+    return exportJs.slice(a, b);
+  };
+  const html = enter('async exportHTML() {', 'async exportWord');
+  const png = enter('async exportImage() {', 'async exportPDF()');
+  const pdf = enter('async exportPDF() {', 'async _preparePdfClone');
+  const pdfFrame = enter('async _buildPdfPrintFrameHtml', 'async _exportViaSystemPrint');
+  const stack = '${this._exportPdfFontStack()}';
+  for (const [name, body] of [['HTML', html], ['PNG', png], ['PDF 主路径', pdf], ['PDF 回退帧', pdfFrame]]) {
+    assert.ok(body.includes(`--font-preview: ${stack}`), `${name} 导出未注入 --font-preview 用户字体栈`);
+  }
+  assert.ok(/applyCustomFonts\(\)[\s\S]{0,400}--font-preview/.test(fontJs),
+    'applyCustomFonts 应同步 --font-preview，保证预览与导出字体口径一致');
+  assert.ok(png.includes('document.fonts.ready'), 'PNG 序列化前应等待自定义字体加载完成');
+});
+
+test('export #136: applyCustomFonts 同步 --font-preview 到根变量', async () => {
+  const { withEditor } = require('./helpers/app-env.cjs');
+  await withEditor({}, (w, ed) => {
+    ed.settings.customFonts = [{ id: 'abc', name: 'MyFont', fileName: 'my.ttf', hash: 'h' }];
+    ed.settings.previewFont = 'abc';
+    ed.applyCustomFonts();
+    assert.strictEqual(w.document.documentElement.style.getPropertyValue('--font-preview'), "'tizumark-custom-abc'");
+    ed.settings.previewFont = '';
+    ed.applyCustomFonts();
+    assert.strictEqual(w.document.documentElement.style.getPropertyValue('--font-preview'), '', '未设置预览字体应恢复 CSS 默认栈');
   });
 });

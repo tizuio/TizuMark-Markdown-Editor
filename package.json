@@ -13,6 +13,9 @@
     "tauri": "tauri",
     "pretest": "node scripts/build-renderer.mjs",
     "test": "node scripts/run-tests.cjs",
+    "test:e2e": "node scripts/run-tests.cjs playwright-e2e",
+    "test:release-full": "node scripts/release-full-e2e.cjs",
+    "test:release": "npm test && npm run test:release-full",
     "check": "node scripts/check-globals.cjs && node scripts/coupling-report.cjs && node scripts/check-version.mjs && node test/entry-scripts.test.cjs && node test/tauri-api.test.cjs"
   },
   "author": "TizuMark",
@@ -41,6 +44,7 @@
     "@tauri-apps/api": "^2.1.0",
     "@tauri-apps/cli": "^2.11.3",
     "esbuild": "^0.28.1",
-    "jsdom": "^29.1.1"
+    "jsdom": "^29.1.1",
+    "playwright-core": "^1.66.1"
   }
 }

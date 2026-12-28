@@ -225,24 +225,30 @@ function main() {
   }
   const browserFiles = files.filter(isBrowserTest);
   const normalFiles = files.filter((f) => !isBrowserTest(f));
-  // 浏览器测试依赖系统 Chrome + 本机 node_modules 中的 puppeteer-core（本地范式，
-  // 见 ADR-7）。CI（ubuntu）/ 任何缺少该环境的机器上自动跳过，避免「找不到
-  // puppeteer-core」直接崩溃导致整批测试失败。
+  // 真实浏览器测试（含 Playwright E2E 发版门禁）：依赖 playwright-core（首选）
+  // 或 puppeteer-core（存量 browser 用例）+ 系统 Edge/Chrome。
+  // #134 教训：全量模式绝不允许静默跳过浏览器测试 —— 「jsdom 全绿但 GUI 从未真跑」
+  // 会放过侧边栏收缩这类明显不可用 bug。过滤模式（日常只跑相关文件）才允许跳过。
   if (browserFiles.length) {
     const mods = resolvePuppeteerModules();
-    let hasPuppeteer = false;
-    try { require.resolve('puppeteer-core'); hasPuppeteer = true; } catch (_) {}
-    if (!hasPuppeteer) {
-      try { hasPuppeteer = fs.existsSync(path.join(mods, 'puppeteer-core', 'package.json')); } catch (_) {}
-    }
-    if (!hasPuppeteer) {
-      console.log(`⚠ 跳过 ${browserFiles.length} 个浏览器测试（环境缺少 puppeteer-core / 系统 Chrome；属本地范式）。\n`);
+    const canLoad = (m) => { try { require.resolve(m); return true; } catch (_) { return false; } };
+    const hasDriver = canLoad('playwright-core') || canLoad('puppeteer-core')
+      || fs.existsSync(path.join(mods, 'playwright-core', 'package.json'))
+      || fs.existsSync(path.join(mods, 'puppeteer-core', 'package.json'));
+    if (!hasDriver) {
+      const msg = '✗ 真实浏览器驱动缺失（playwright-core / puppeteer-core）：无法执行浏览器与 Playwright E2E 测试。';
+      if (!filters.length) {
+        console.error(msg);
+        console.error('  发版门禁禁止静默跳过真实浏览器测试，请先安装依赖：npm install');
+        process.exit(1);
+      }
+      console.log(`⚠ 跳过 ${browserFiles.length} 个浏览器测试（过滤模式且缺少真实浏览器驱动）。\n`);
       browserFiles.length = 0;
     }
   }
   const total = normalFiles.length + browserFiles.length;
   const scope = filters.length ? `（过滤：${filters.join(', ')}）` : '';
-  console.log(`运行 ${total} 个测试文件${scope}（jsdom ${normalFiles.length} + 浏览器 ${browserFiles.length}）...\n`);
+  console.log(`运行 ${total} 个测试文件${scope}（jsdom ${normalFiles.length} + 真实浏览器 ${browserFiles.length}）...\n`);
 
   const results = [];
   results.push(...runBatch(normalFiles, files.length, runOne, 0));

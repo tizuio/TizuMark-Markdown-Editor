@@ -944,3 +944,22 @@ test('sidebar-split: 文件树高亮忽略路径大小写与斜杠差异', async
     assert.ok(row.classList.contains('active'), '路径写法不同也应高亮同一文件');
   } finally { cleanup(w); }
 });
+
+// 回归 #134：applySidebarState 展开态写入 inline min-width（230px），toggleSidebar 收起时必须
+// 一并清掉；否则 inline 优先级压过 .outline-sidebar.hidden{min-width:0} → class 已是 hidden、
+// 真实布局仍占 230px（jsdom 无布局引擎，真实宽度由 test/browser 端到端用例守护）。
+test('sidebar-split: #134 收起侧边栏必须清 inline min-width（防 hidden 被 230px 钳住）', async () => {
+  const { w, ed } = await makeEditor();
+  try {
+    const sidebar = w.document.getElementById('outline-sidebar');
+    ed.settings.sidebarHidden = false;
+    ed.applySidebarState();
+    assert.strictEqual(sidebar.style.minWidth, w.TMConst.SIDEBAR_MIN_WIDTH + 'px', '展开态应带 inline min-width');
+    ed.toggleSidebar();
+    assert.strictEqual(sidebar.classList.contains('hidden'), true, '收起后应挂 hidden 类');
+    assert.strictEqual(sidebar.style.minWidth, '', '收起时必须清 inline min-width，否则 .hidden 的 min-width:0 被压过');
+    ed.toggleSidebar();
+    assert.strictEqual(sidebar.classList.contains('hidden'), false, '重开后应移除 hidden 类');
+    assert.ok(sidebar.style.width, '重开后应恢复宽度');
+  } finally { cleanup(w); }
+});

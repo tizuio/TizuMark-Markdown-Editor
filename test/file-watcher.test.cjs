@@ -296,3 +296,32 @@ test('filewatcher: 所见即所得 setValue 重载触发整篇遮罩重建', asy
     }
   }
 ));
+
+// 回归 #135：文件被移走/删除后 fileMeta=null，点横幅「重新加载」会读盘抛 E_NOT_FOUND。
+// 旧实现 reloadTabFromDisk catch 只报错误，不清 pendingExternalChange / 不刷 fileMeta，
+// 1.5s 轮询重新入队 → 横幅永远消不掉。
+test('filewatcher: #135 文件已不存在时点重新加载应清横幅且不再复现', async () => withEditor(
+  { captureInitErr: true },
+  async (w, ed) => {
+    const banner = createBanner(w);
+    const tab = { name: 'a.md', filePath: 'C:/moved/a.md', fileMeta: { mtime: 1, size: 10 }, pendingExternalChange: false };
+    ed.tabs = [tab];
+    ed.activeTabIndex = 0;
+    ed.updateTabDisplay = () => {};
+    let errReported = 0;
+    ed.reportError = () => { errReported++; };
+    w.TauriApi.fileMeta = async () => null; // 文件已被移走
+    w.TauriApi.readFile = async () => { throw new Error('E_NOT_FOUND'); };
+
+    ed.enqueueExternalChange(tab);
+    assert.ok(banner.classList.contains('visible'), '移走文件后应弹外部变更横幅');
+
+    await ed.dismissExternalChange(tab, true); // 点「重新加载」
+
+    assert.strictEqual(tab.pendingExternalChange, false, '横幅关闭后不应残留 pendingExternalChange');
+    assert.strictEqual(tab.fileMeta, null, 'fileMeta 应更新为 null，防下一轮轮询重新入队');
+    assert.strictEqual(ed._externalQueue.includes(tab), false, '应从队列出队');
+    assert.strictEqual(banner.classList.contains('visible'), false, '横幅应消失');
+    assert.strictEqual(errReported, 0, '文件缺失属预期场景，不应弹 IO 错误框');
+  }
+));

@@ -56,6 +56,24 @@ test('暗色主题导出 HTML：产物亮色、导出后主题/内联 color-sche
   });
 });
 
+// 回归 #137：导出结果弹框必须在应用主题还原之后出现。旧实现在 HTML/DOCX/PNG 的 finally
+// 里先 await showExportResultDialog 再 _leaveLightExport，弹框期间 html 仍是 light →
+// 深色模式下「导出成功」整窗闪成浅色（PDF 路径因为先还原再弹框而无此问题）。
+test('暗色主题导出结果弹框出现时应用主题已还原（#137：非 PDF 三条链路一致）', async () => {
+  await withEditor({ invokeImpl: (cmd) => (cmd === 'plugin:dialog|save' ? '/tmp/out.html' : null) }, async (w, ed) => {
+    goDark(w);
+    w.TauriApi.writeFile = async () => {};
+    ed.preview.innerHTML = '<p>正文</p>';
+    const themesAtDialog = [];
+    ed.showExportResultDialog = async () => {
+      themesAtDialog.push(w.document.documentElement.getAttribute('data-theme'));
+      return 'cancel';
+    };
+    await ed.exportHTML();
+    assert.deepStrictEqual(themesAtDialog, ['dark'], '结果弹框出现时 data-theme 必须是 dark，不能停在 light');
+  });
+});
+
 // ---------------------------------------------------------------- 行为：引用计数
 
 test('亮色导出上下文引用计数：并发嵌套进/出，最后一层才还原（并发导出状态撕裂回归）', async () => {

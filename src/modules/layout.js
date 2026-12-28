@@ -34,6 +34,9 @@
           } else {
             this.settings.outlineWidth = sidebar.offsetWidth;
             sidebar.style.width = '';
+            // #134：applySidebarState 展开态写了 inline min-width（230px），不清会压过
+            // .outline-sidebar.hidden{min-width:0} → hidden 类挂上了但真实宽度仍 230px
+            sidebar.style.minWidth = '';
             sidebar.classList.add('hidden');
           }
           this.settings.sidebarHidden = sidebar.classList.contains('hidden');

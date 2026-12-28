@@ -438,9 +438,24 @@ GitHub Release 需上传与 Gitee Release 相同的 4 个文件（NSIS + MSI + �
   
 - 提交/推送是红线操作，必须用户明确说"提交/commit"或"推送/push"后才执行，且执行前先确认。
 
-## 测试纪律（2026-10-14 用户明确要求）
+## 测试纪律（2026-10-14 用户明确要求；2026-12-28 #134 漏测复盘后强化）
 
-- **每个需求改动后只跑与改动相关的测试，不跑全量 `npm test`**（全量由用户主动进行，加快开发进度）。
+- **日常只跑与改动相关的测试，不跑全量 `npm test`**（全量由用户主动进行，加快开发进度）：`node scripts/run-tests.cjs <文件名...>`。
 - WYSIWYG 相关改动的"相关测试" = `node test/view-mode-wysiwyg.test.cjs` + `node scripts/wysiwyg-browser-check.mjs`（后者是 wysiwyg 专项回归，一次跑完全部 wysiwyg 场景，不算全量）。
-- 其他模块改动同理：只跑对应模块的测试文件。
+- 其他模块改动同理：只跑对应模块的测试文件。涉及 UI 布局/主题/交互/导出的改动，还必须加跑 `npm run test:e2e`。
+
+### 分层与两级测试制度（2026-12-28 用户明确拍板：平时 A，发版前真前后端全量）
+
+| 场景 | 入口 | 覆盖范围 |
+|---|---|---|
+| **平时开发（路线 A）** | `node scripts/run-tests.cjs <相关文件...>` + `npm run test:e2e` | L1 只跑改动相关的 jsdom 单元/契约；L2 真浏览器 + `scripts/dev-server.mjs`(1420) + TauriMock IPC，断言真实布局/计算样式/点击键盘 |
+| **发版前全量（真前后端）** | `npm run test:release`（= `npm test` + `npm run test:release-full`） | 先跑全量 L1+L2，再启动真 `npm run dev`（Rust 后端 + WebView2 + dev-server），Playwright 经 WebView2 CDP 附着真实窗口，全量模拟用户真实使用，所有 IPC 与磁盘读写全部走真实 Rust |
+
+- **发版门禁**：`npm run test:release` 全绿才允许发版；`npm test` 缺真实浏览器驱动直接失败退出，禁止静默 SKIP；`test:release-full` 连不上真 Rust 后端（`appDataDir` 为桩值）或 CDP 不可用时直接失败，禁止降级成 TauriMock 假装通过。
+- **E2E 驱动**：`playwright-core` + 系统 Edge（与 Tauri WebView2 同引擎）→ 系统 Chrome → Linux Chrome/Chromium → Playwright Chromium；支持 `CHROME_PATH` 覆盖（CI 跨平台）。
+- **发版全量唯一桩点**：原生保存对话框 `plugin:dialog|save`（无人值守无法点击），由 `scripts/release-full-e2e.cjs` 的 initScript 返回临时路径；其余全部真实 Rust IPC，原生对话框由发版人工抽检。
+- **断言铁律**：UI 可用性一律用 `getBoundingClientRect` / `getComputedStyle` / 真实点击键盘证明；禁止只断言 `classList`、inline style 或源码字符串就宣称功能可用。静态接线断言只作补充。
+- **回归铁律**：每修一个线上 bug，必须新增一条在旧代码上会失败、新代码上通过的真实浏览器 E2E 用例；发版前同步扩充 `scripts/release-full-e2e.cjs` 的真前后端用例。
+- **经验教训（#134）**：`test/sidebar-split.test.cjs` 原本只断言 `hidden` 类，漏掉 `applySidebarState` 写入的 inline `min-width:230px` 压过 `.hidden{min-width:0}` → 全量测试全绿但用户点按钮侧边栏收不起来。CSS 优先级、过渡、布局类问题只能在真实浏览器里暴露。
+- 完整规范、发版全量场景清单、历史漏测复盘与维护要求见 `docs/TESTING_STANDARD.md`。
   

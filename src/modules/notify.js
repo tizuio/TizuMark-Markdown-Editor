@@ -209,9 +209,29 @@
         }
       },
       async dismissExternalChange(tab, reload) {
+        // 与 1.5s 轮询 pass 串行化：pass 若正在读旧 fileMeta，其入队会落在 dismiss 之后
+        // 导致横幅立刻复现（#135）。至多等 2s，避免轮询异常卡住时阻塞点击。
+        const waitStart = Date.now();
+        while (this._watching && Date.now() - waitStart < 2000) {
+          await new Promise(r => setTimeout(r, 20));
+        }
         const idx = this._externalQueue.indexOf(tab);
         if (idx !== -1) this._externalQueue.splice(idx, 1);
         if (reload) {
+          // #135：文件已被移走/删除时 fileMeta 为 null，reloadTabFromDisk 会读盘抛 E_NOT_FOUND。
+          // 旧实现只报错误，pendingExternalChange 与 fileMeta 均不更新 → 下一轮轮询重新入队，
+          // 横幅无论点「重新加载」都消不掉。此处先判缺失，直接清标记出队。
+          let meta = null;
+          try { meta = await TauriApi.fileMeta({ path: tab.filePath }); }
+          catch (e) { meta = undefined; }
+          if (meta === null || meta === undefined) {
+            tab.fileMeta = null;
+            tab.pendingExternalChange = false;
+            this.updateTabDisplay();
+            this.updateExternalChangeBanner();
+            this.setStatus('文件已不存在，无法重新加载');
+            return;
+          }
           await this.reloadTabFromDisk(tab);
         } else {
           await this.refreshFileMeta(tab);

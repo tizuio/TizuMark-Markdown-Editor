@@ -167,6 +167,11 @@
         this.cm.getWrapperElement().style.fontFamily = ef;
         const pf = this._fontFamilyFor(this.settings.previewFont);
         this.preview.style.fontFamily = pf;
+        // #136：同步用户字体到 --font-preview。styles.css 里标题/表格/遮罩等大量规则显式引用
+        // var(--font-preview)，只设 #preview 行内 font-family 会被这些规则盖回默认栈，且导出容器
+        // 不带该内联样式 → 自定义字体在 PDF/PNG 里全部回退。未设置时移除内联变量恢复 CSS 默认栈。
+        if (pf) document.documentElement.style.setProperty('--font-preview', pf);
+        else document.documentElement.style.removeProperty('--font-preview');
         // 预览代码块字体（行内代码 + 围栏代码块）注入到专用 CSS 变量；空则回退等宽默认
         const cf = this._fontFamilyFor(this.settings.codeFont);
         this.preview.style.setProperty('--font-code-preview', cf || 'var(--font-mono)');

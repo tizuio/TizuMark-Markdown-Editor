@@ -805,7 +805,9 @@
         const units = ['KB', 'MB', 'GB', 'TB'];
         let val = b / 1024;
         let i = 0;
-        while (val >= 1024 && i < units.length - 1) {
+        // 按显示精度判断进位，避免 1023.9 KB 显示成 "1024 KB"
+        const shown = (v) => (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10);
+        while (shown(val) >= 1024 && i < units.length - 1) {
           val /= 1024;
           i += 1;
         }

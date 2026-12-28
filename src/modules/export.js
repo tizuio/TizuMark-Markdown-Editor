@@ -461,10 +461,6 @@
         else root.removeAttribute('data-theme');
         if (snap.colorScheme !== null) root.style.colorScheme = snap.colorScheme;
         else { try { root.style.removeProperty('color-scheme'); } catch (_e) {} }
-        if (this._lightExportTransitionStyle && this._lightExportTransitionStyle.parentNode) {
-          this._lightExportTransitionStyle.parentNode.removeChild(this._lightExportTransitionStyle);
-        }
-        this._lightExportTransitionStyle = null;
         const hljsLink = document.getElementById('highlight-theme');
         if (hljsLink && snap.hljsHref) hljsLink.href = snap.hljsHref;
         // 导出期间 mermaid 被按亮色/loose 重新 initialize 过（重绘图表），必须还原预览配置，
@@ -473,6 +469,14 @@
           this._lightMermaidTouched = false;
           this._restoreMermaidPreviewConfig();
         }
+        // #137：禁过渡样式必须在 data-theme/color-scheme 还原**之后**才移除，且先强制一次
+        // 同步样式重算把「白→深」定格在 transition:none 下；body 有 background-color .3s 过渡，
+        // 否则弹框出现瞬间仍是浅色并渐变回深色（真机白闪）。
+        void document.body.offsetWidth;
+        if (this._lightExportTransitionStyle && this._lightExportTransitionStyle.parentNode) {
+          this._lightExportTransitionStyle.parentNode.removeChild(this._lightExportTransitionStyle);
+        }
+        this._lightExportTransitionStyle = null;
       },
       // 还原 mermaid 预览配置：与 theme.js:155-164 同参（theme 按 DOM 实际值、strict、预览字体）。
       _restoreMermaidPreviewConfig() {
@@ -1081,7 +1085,7 @@
     :root { color-scheme: light !important; }
     html, body { height: auto !important; overflow: visible !important; background: var(--preview-bg, #fff) !important; }
     body { -webkit-user-select: text !important; user-select: text !important; }
-    .preview-content { overflow: visible !important; max-width: 860px; margin: 0 auto; }`;
+    .preview-content { overflow: visible !important; max-width: 860px; margin: 0 auto; --font-preview: ${this._exportPdfFontStack()}; }`;
 
           // 全量展开（与长图 / PDF 同一口径 _exportExpandRules）。
           // 阅读模式里的 .code-scroll（max-height:300px + overflow-y）靠 JS 在内容真的超高时
@@ -1116,11 +1120,12 @@
           htmlExportErr = error;
         } finally {
           if (overlayOn) this._hideExportOverlay();
+          // #137：先退出亮色导出上下文、还原应用主题，再弹结果弹框；否则深色模式下弹框期间整窗变浅色
+          this._leaveLightExport();
           // 导出结果弹框（issue #128）：成功 → 路径 + 打开所在文件夹；失败 → 原因。
           // 替代原成功 toast（2026-10-26 的「无提示」反馈由此接管）。
           if (htmlExported) await this.showExportResultDialog(true, htmlPath);
           else if (htmlPath && htmlExportErr) await this.showExportResultDialog(false, htmlPath, htmlExportErr);
-          this._leaveLightExport();
         }
       },
       // docx 页面尺寸（twips，1/20 pt）：A4 / Letter，支持纵向/横向。
@@ -1568,6 +1573,8 @@
             }
           }
           hideOverlay();
+          // #137：先还原应用主题再弹结果弹框（与 PDF 主路径一致，防深色模式弹框变浅色）
+          this._leaveLightExport();
           // 导出结果弹框（issue #128）：成功 → 路径 + 打开所在文件夹；失败 → 原因
           //（用户在保存框取消（exportPath 为空）不弹）。替代原成功 toast。
           if (exported) {
@@ -1575,7 +1582,6 @@
           } else if (exportPath && exportErr) {
             await this.showExportResultDialog(false, exportPath, exportErr);
           }
-          this._leaveLightExport();
         }
       },
       // 回退路径：用 html-docx 把 HTML altChunk 写入 docx（兼容性较差，仅 docx 生成失败时兜底）。
@@ -1692,6 +1698,8 @@
               getComputedStyle(document.documentElement).getPropertyValue('--font-preview').trim() || '-apple-system, sans-serif');
           }
           await this._waitImagesReady(host);
+          // #136：等 @font-face 自定义字体真正加载完成再序列化进 SVG，否则首次导出会回退系统字体
+          if (document.fonts && document.fonts.ready) await document.fonts.ready;
           await new Promise(r => setTimeout(r, 60));
 
           // 超宽内容（超宽公式/宽表展开后）按内容宽度兜底，保证不裁切
@@ -1726,7 +1734,9 @@
           const styleEl = document.createElement('style');
           // 尾部追加 color-scheme:light：SVG 里 `:root` 命中 <svg> 根，独立渲染环境不带
           // 主文档的内联 color-scheme，必须自带（否则暗色 UA 画布语义渗进 SVG 渲染）。
-          styleEl.textContent = customFontCSS + appCSS + hljsCSS + katexCSS + expandCSSForSvg + ':root { color-scheme: light !important; }';
+          styleEl.textContent = customFontCSS + appCSS + hljsCSS + katexCSS + expandCSSForSvg
+            + ':root { color-scheme: light !important; }'
+            + `:root { --font-preview: ${this._exportPdfFontStack()}; }`;
           host.insertBefore(styleEl, host.firstChild);
           // 清掉离屏定位等宿主专用内联样式，只留排版必需的宽度/背景/取消内部滚动
           host.setAttribute('style', `width:${W}px;height:auto;overflow:visible;background:${bg};`);
@@ -1790,11 +1800,12 @@
           if (expandStyle && expandStyle.parentNode) expandStyle.parentNode.removeChild(expandStyle);
           if (host && host.parentNode) host.parentNode.removeChild(host);
           if (overlayOn) this._hideExportOverlay();
+          // #137：先还原应用主题再弹结果弹框（与 PDF 主路径一致，防深色模式弹框变浅色）
+          this._leaveLightExport();
           // 导出结果弹框（issue #128）：成功 → 路径 + 打开所在文件夹；失败 → 原因。
           // 替代原成功 toast（result 在 try 外声明，finally 可直接用）。
           if (imgExported) await this.showExportResultDialog(true, result);
           else if (imgExportErr) await this.showExportResultDialog(false, result, imgExportErr);
-          this._leaveLightExport();
         }
       },
       // PrintToPdf 能力检测：ICoreWebView2_7::PrintToPdf 随 WebView2 运行时 101.x（2022-05）
@@ -1984,7 +1995,7 @@
     /* 代码块字体重注入（2026-12-15）：预览的 --font-code-preview 挂在 preview 容器行内
        样式上，打印态只搬 innerHTML，变量丢失 → 代码块回退 --font-mono 默认链（用户
        设置的代码字体失效）。此处按 settings.codeFont 重注入，口径见 _exportPdfCodeFontStack。 */
-    #pdf-print-root { --font-code-preview: ${this._exportPdfCodeFontStack()}; }
+    #pdf-print-root { --font-preview: ${this._exportPdfFontStack()}; --font-code-preview: ${this._exportPdfCodeFontStack()}; }
     /* 关键：body 有 transition: background-color .3s ease（styles.css body 规则）——强制
        亮色/白底后颜色是**渐变过渡**，实测 300ms 才到白；PrintToPdf 在类翻转后约 100ms
        快照，会把**过渡中的灰色**印进 PDF（真机 timeline 实测：45ms 间隔采样
@@ -2202,7 +2213,7 @@
     .preview-content { max-width: 680px !important; margin: 0 auto !important; padding: 16px 24px !important; font-family: ${this._exportPdfFontStack()} !important; background: #fff !important; } /* 白纸语义：钉死纯白，nord 等方案的灰紫 --preview-bg 不得漏进来（2026-10-26） */
     /* 代码块字体重注入（2026-12-15）：独立打印帧取 clone.innerHTML，预览容器行内
        --font-code-preview 丢失，须按 settings.codeFont 显式重声明（同主路径口径） */
-    .preview-content { --font-code-preview: ${this._exportPdfCodeFontStack()}; }
+    .preview-content { --font-preview: ${this._exportPdfFontStack()}; --font-code-preview: ${this._exportPdfCodeFontStack()}; }
     ${this._exportExpandRules('.preview-content')}
     .preview-content pre code.hljs,
     .preview-content pre .hljs { background: transparent !important; padding: 12px 16px !important; }
