@@ -4,7 +4,7 @@
   "description": "A lightweight cross-platform Markdown editor",
   "private": true,
   "scripts": {
-    "dev": "npm run build:renderer && tauri dev",
+    "dev": "set \"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222 --remote-allow-origins=*\" && npm run build:renderer && tauri dev",
     "build": "npm run build:renderer && tauri build",
     "build:renderer": "node scripts/build-renderer.mjs",
     "build-frontend": "node scripts/build-frontend.mjs",

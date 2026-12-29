@@ -112,6 +112,35 @@ async function startApp() {
   console.log(`[release-e2e] WebView2 CDP 已就绪：${cdp.Browser}`);
 }
 
+// 注入「仅拦截原生另存为对话框」的桩。要点（2026-12-29 第三版，实测定稿）：
+//   · Tauri v2 把 __TAURI_INTERNALS__.invoke / __TAURI__.core.invoke 定义为
+//     **不可写且不可配置**的值属性（configurable:false），Object.defineProperty 直接
+//     "Cannot redefine property: invoke"——补 Tauri 全局这条路已死（实测）。
+//   · 改补**应用自己的 IPC 边界**：window.TauriApi.dialogSave（普通 JS 赋值，属性可配置）。
+//     全部保存对话框调用点（export.js×4 / files.js×4 / tabs.js×2）都经 constants.js 的
+//     dialogSave 包装在调用时动态读 TauriApi.dialogSave → 补这一个口子 = 拦住 100% 原生另存为。
+//   · 其余 IPC 100% 透传真实 Rust，不动。
+//   · 幂等：TauriApi.__e2eSaveStubbed 已存在说明装过，只更新 SAVE_PATH。
+async function installSaveDialogStub(page, savePath) {
+  await page.evaluate((sp) => {
+    window.__RELEASE_E2E_SAVE_PATH__ = sp;
+    window.__RELEASE_E2E_STUB_OK__ = false;
+    const api = window.TauriApi;
+    if (!api || typeof api.dialogSave !== 'function') return;
+    if (api.__e2eSaveStubbed) { window.__RELEASE_E2E_STUB_OK__ = true; return; }
+    const stub = function (options) {
+      return Promise.resolve(window.__RELEASE_E2E_SAVE_PATH__);
+    };
+    let ok = false;
+    try {
+      Object.defineProperty(api, 'dialogSave', { value: stub, configurable: true, writable: true });
+      ok = api.dialogSave === stub;
+    } catch (_) { ok = false; }
+    if (ok) { try { api.__e2eSaveStubbed = true; } catch (_) {} }
+    window.__RELEASE_E2E_STUB_OK__ = ok;
+  }, savePath);
+}
+
 async function connectPage() {
   let pw;
   try { pw = require('playwright-core'); } catch (_) { throw new Error('缺少 playwright-core'); }
@@ -120,19 +149,15 @@ async function connectPage() {
   for (const ctx of browser.contexts()) pages.push(...ctx.pages());
   page = pages.find(p => p.url().includes('1420')) || pages[0];
   if (!page) throw new Error('CDP 未发现 Tauri 主窗口页面');
-  // 仅拦截原生保存对话框，其余 IPC 100% 透传真实 Rust
-  await page.addInitScript((savePath) => {
-    window.__RELEASE_E2E_SAVE_PATH__ = savePath;
-    const orig = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
-    if (orig) {
-      window.__TAURI__.core.invoke = function (cmd, args) {
-        if (cmd === 'plugin:dialog|save') return Promise.resolve(window.__RELEASE_E2E_SAVE_PATH__);
-        return orig.apply(this, arguments);
-      };
-    }
-  }, path.join(EXPORT_DIR, 'manual-output'));
+  // 仅拦截原生保存对话框，其余 IPC 100% 透传真实 Rust。
+  // 注意：addInitScript 对 CDP 附着的既有页面不生效，reload 后仍需 installSaveDialogStub 兜底；
+  // Tauri v2 的 __TAURI_INTERNALS__/__TAURI__.core invoke 均为不可配置值属性（无法补丁），
+  // 故补应用边界 window.TauriApi.dialogSave（可配置），详见 installSaveDialogStub 注释。
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
-  await page.waitForFunction(() => window.editor && window.editor.preview && window.TauriApi, { timeout: 30000 });
+  await page.waitForFunction(() => window.editor && window.editor.preview && window.TauriApi, null, { timeout: 30000 });
+  await installSaveDialogStub(page, path.join(EXPORT_DIR, 'manual-output'));
+  const stubOk = await page.evaluate(() => window.__RELEASE_E2E_STUB_OK__);
+  if (!stubOk) throw new Error('保存对话框桩注入失败（__RELEASE_E2E_STUB_OK__ 为 false），导出用例将卡死在原生对话框');
   const realIpc = await page.evaluate(async () => {
     const dir = await window.TauriApi.appDataDir();
     return { dir, hasInternals: !!window.__TAURI_INTERNALS__ };
@@ -170,8 +195,8 @@ async function main() {
     const r = await page.evaluate(async () => {
       const dir = await window.TauriApi.appDataDir();
       const fonts = await window.TauriApi.listSystemFonts();
-      const toc = await window.TauriApi.generateToc('# 标题A\n## 标题B');
-      const bundled = await window.TauriApi.readBundledFile('demo.md');
+      const toc = await window.TauriApi.generateToc({ content: '# 标题A\n## 标题B' });
+      const bundled = await window.TauriApi.readBundledFile({ filename: 'demo.md' });
       return { dir, fontsLen: fonts.length, toc, bundledLen: (bundled && bundled.content || '').length };
     });
     assert(r.dir.includes('com.tizu.markdown'), 'app_data_dir 应为真实应用目录：' + r.dir);
@@ -212,7 +237,7 @@ async function main() {
     await page.waitForFunction(() => {
       const t = document.getElementById('folder-tree');
       return t && t.textContent.includes('release-e2e.md');
-    }, { timeout: 15000 });
+    }, null, { timeout: 15000 });
   });
 
   await runCase('5. 按路径打开文件 + 三视图切换 + 真实键盘输入与预览', async () => {
@@ -220,22 +245,65 @@ async function main() {
     await page.click('#btn-view-edit');
     await page.click('.CodeMirror');
     await page.keyboard.press('Control+End');
-    await page.keyboard.type('\n# 真机输入标题\n');
+    // 注意：WebView2 下 Playwright 合成键盘输入对 CJK 字符必丢字（type/insertText 均实测无效，
+    // 产品的真实 IME 输入不受影响）——用例改用 ASCII 文本保持「真实键盘输入」语义
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('# ReleaseE2E Title');
+    await page.keyboard.press('Enter');
     await page.click('#btn-view-preview');
-    await page.waitForFunction(() => {
-      const h = document.querySelector('#preview h1');
-      return h && h.textContent.includes('真机输入标题');
-    }, { timeout: 10000 });
+    // 预览更新是 300ms 防抖 + 异步渲染；历史上出现过偶发 >10s 延迟（连跑两次 E2E 都超时，
+    // 单独探针无法复现）——失败时先转储现场再重试一次，把真凶留进错误信息
+    const dump5 = () => page.evaluate(() => ({
+      viewMode: window.editor.viewMode,
+      activeTabPath: window.editor.activeTab && window.editor.activeTab.filePath,
+      cmTail: document.querySelector('.CodeMirror') ? document.querySelector('.CodeMirror').CodeMirror.getValue().slice(-60) : 'no-cm',
+      pvHasMarker: document.getElementById('preview') ? document.getElementById('preview').innerHTML.includes('ReleaseE2E Title') : null,
+      pvLen: document.getElementById('preview') ? document.getElementById('preview').innerHTML.length : null,
+      focus: (document.activeElement && (document.activeElement.className || document.activeElement.tagName)) || 'none',
+      saveDlgOpen: document.getElementById('save-dialog') && !document.getElementById('save-dialog').classList.contains('hidden'),
+      docxDlgOpen: document.getElementById('docx-page-dialog') && !document.getElementById('docx-page-dialog').classList.contains('hidden'),
+    }));
+    let ok5 = false;
+    try {
+      await page.waitForFunction(() => {
+        // 注意：标题行之前还有文件初始内容，新增 h1 不一定是第一个——必须遍历全部 h1
+        const hs = document.querySelectorAll('#preview h1');
+        return [...hs].some(h => h.textContent.includes('ReleaseE2E Title'));
+      }, null, { timeout: 10000 });
+      ok5 = true;
+    } catch (e) {
+      console.log('       [诊断] 用例5 首次等待超时，现场：' + JSON.stringify(await dump5()));
+      await page.waitForFunction(() => {
+        const hs = document.querySelectorAll('#preview h1');
+        return [...hs].some(h => h.textContent.includes('ReleaseE2E Title'));
+      }, null, { timeout: 15000 });
+      console.log('       [诊断] 重试后预览出现（首等 10s 内未渲染，属延迟非缺失）');
+    }
+    if (!ok5) throw new Error('预览 h1 未出现');
     await page.click('#btn-view-wysiwyg');
-    const w = await page.evaluate(() => document.querySelector('.CodeMirror').getBoundingClientRect().width);
-    assert(w > 100, '实时预览视图编辑器宽度应 >100：' + w);
+    // 切视图后面板布局/CodeMirror refresh 需要一两帧，轮询等待宽度就绪而不是瞬时读
+    try {
+      await page.waitForFunction(() => {
+        const cm = document.querySelector('.CodeMirror');
+        return cm && cm.getBoundingClientRect().width > 100;
+      }, null, { timeout: 5000 });
+    } catch (e) {
+      const diag = await page.evaluate(() => ({
+        viewMode: window.editor.viewMode,
+        cmWidth: document.querySelector('.CodeMirror') ? document.querySelector('.CodeMirror').getBoundingClientRect().width : null,
+        editorPanelHidden: document.getElementById('editor-panel')?.classList.contains('hidden'),
+        editorPanelWidth: document.getElementById('editor-panel') ? document.getElementById('editor-panel').getBoundingClientRect().width : null,
+      }));
+      throw new Error('实时预览视图编辑器宽度未就绪，现场：' + JSON.stringify(diag));
+    }
   });
 
   await runCase('6. 真实保存落盘（走 Rust write_file，不经原生保存框）', async () => {
     await page.click('#btn-view-edit');
+    await page.click('#btn-file'); // #btn-save 在「文件」下拉菜单内，须先展开
     await page.click('#btn-save');
     await page.waitForTimeout(400);
-    assert(fs.readFileSync(note, 'utf8').includes('真机输入标题'), '保存后磁盘文件应包含键盘输入内容');
+    assert(fs.readFileSync(note, 'utf8').includes('ReleaseE2E Title'), '保存后磁盘文件应包含键盘输入内容');
   });
 
   await runCase('7. #135 外部修改横幅：真实改盘 → 轮询 → 点重新加载 → 消失', async () => {
@@ -243,12 +311,12 @@ async function main() {
     await page.waitForFunction(() => {
       const b = document.getElementById('external-change-banner');
       return b && b.classList.contains('visible');
-    }, { timeout: 10000 });
+    }, null, { timeout: 10000 });
     await page.click('#external-change-banner .ecb-reload');
     await page.waitForFunction(() => {
       const b = document.getElementById('external-change-banner');
       return !b || !b.classList.contains('visible');
-    }, { timeout: 10000 });
+    }, null, { timeout: 10000 });
     await page.waitForTimeout(1800); // 跨过 1.5s 轮询，确认不复现
     const hidden = await page.evaluate(() => {
       const b = document.getElementById('external-change-banner');
@@ -263,7 +331,7 @@ async function main() {
     await page.waitForFunction(() => {
       const b = document.getElementById('external-change-banner');
       return b && b.classList.contains('visible') && b.dataset.mode === 'missing';
-    }, { timeout: 10000 });
+    }, null, { timeout: 10000 });
     const ui = await page.evaluate(() => ({
       msg: document.querySelector('#external-change-banner .ecb-msg').textContent,
       red: !!document.querySelector('.tab.file-missing'),
@@ -274,14 +342,14 @@ async function main() {
     assert(/已被移动或删除/.test(ui.msg) && ui.red && ui.keep && ui.close && ui.reloadHidden,
       '文件移走后应显示缺失横幅与红色标签：' + JSON.stringify(ui));
     await page.click('#external-change-banner .ecb-keep');
-    await page.waitForFunction(() => !document.getElementById('external-change-banner').classList.contains('visible'), { timeout: 5000 });
+    await page.waitForFunction(() => !document.getElementById('external-change-banner').classList.contains('visible'), null, { timeout: 5000 });
     assert(await page.evaluate(() => !!document.querySelector('.tab.file-missing')), '保留后标签应仍标红');
 
     fs.writeFileSync(note, fs.readFileSync(moved, 'utf8') + '\n恢复后新增\n', 'utf8');
     fs.unlinkSync(moved);
-    await page.waitForFunction(() => document.getElementById('external-change-banner').dataset.mode === 'recovered', { timeout: 10000 });
+    await page.waitForFunction(() => document.getElementById('external-change-banner').dataset.mode === 'recovered', null, { timeout: 10000 });
     await page.click('#external-change-banner .ecb-reload');
-    await page.waitForFunction(() => !document.getElementById('external-change-banner').classList.contains('visible'), { timeout: 10000 });
+    await page.waitForFunction(() => !document.getElementById('external-change-banner').classList.contains('visible'), null, { timeout: 10000 });
     assert(fs.readFileSync(note, 'utf8').includes('恢复后新增'), '恢复后文件应存在且重载');
   });
 
@@ -289,7 +357,7 @@ async function main() {
     const r = await page.evaluate(async (ws) => {
       const names = await window.TauriApi.searchFiles({ path: ws });
       const hits = await window.TauriApi.searchInFiles({
-        dir: ws, pattern: '外部进程修改', case_sensitive: false, use_regex: false, extensions: ['md'],
+        dir: ws, pattern: '外部进程修改', caseSensitive: false, useRegex: false, extensions: ['md'],
       });
       return { names: names.length, hits: hits.length };
     }, WS_DIR);
@@ -309,6 +377,8 @@ async function main() {
   });
 
   await runCase('10. #137 深色模式导出进行中顶栏与结果弹框均无白闪', async () => {
+    const origTheme = await page.evaluate(() => window.editor.settings.themeMode);
+    try {
     await page.evaluate(async () => {
       window.editor.settings.themeMode = 'dark';
       await window.editor.applyThemeMode();
@@ -327,7 +397,7 @@ async function main() {
       };
     }, path.join(EXPORT_DIR, 'dark-theme.html'));
     await page.evaluate(() => { window.__releaseExportPromise = window.editor.exportHTML(); });
-    await page.waitForFunction(() => !document.getElementById('export-result-dialog').classList.contains('hidden'), { timeout: 60000 });
+    await page.waitForFunction(() => !document.getElementById('export-result-dialog').classList.contains('hidden'), null, { timeout: 60000 });
     const state = await page.evaluate(() => ({
       theme: document.documentElement.getAttribute('data-theme'),
       bg: getComputedStyle(document.body).backgroundColor,
@@ -344,6 +414,13 @@ async function main() {
     };
     assert(state.mid && isDark(state.mid.headerBg) && isDark(state.mid.overlayBg),
       '导出进行中顶栏与遮罩应保持深色（顶栏需固化当前主题）：' + JSON.stringify(state.mid));
+    } finally {
+      // 用例在用户真实应用上运行：恢复原主题，不留深色态
+      await page.evaluate(async (t) => {
+        window.editor.settings.themeMode = t;
+        await window.editor.applyThemeMode();
+      }, origTheme);
+    }
   });
 
   await runCase('11. #136 自定义字体同步到预览 CSS 变量与计算字体', async () => {
@@ -367,8 +444,51 @@ async function main() {
     for (const [kind, ext] of [['exportHTML', 'html'], ['exportWord', 'docx'], ['exportImage', 'png'], ['exportPDF', 'pdf']]) {
       const out = path.join(EXPORT_DIR, `real-${ext}.${ext}`);
       await page.evaluate((p) => { window.__RELEASE_E2E_SAVE_PATH__ = p; }, out);
-      await page.evaluate((fn) => { window.__releaseExportPromise = window.editor[fn](); }, kind);
-      await page.waitForFunction(() => !document.getElementById('export-result-dialog').classList.contains('hidden'), { timeout: 90000 });
+      await page.evaluate((fn) => {
+        // 插桩：记录 dialogSave 的入参/返回与 exportHTML Promise 终态，用于超时诊断
+        window.__exp12 = { log: [], resolved: false, rejected: false };
+        const api = window.TauriApi;
+        if (!api.__exp12Patched) {
+          api.__exp12Patched = true;
+          const od = api.dialogSave;
+          api.dialogSave = function (options) {
+            window.__exp12.log.push('dialogSave:enter');
+            const r = od.call(this, options);
+            return Promise.resolve(r).then(v => { window.__exp12.log.push('dialogSave:ret=' + JSON.stringify(v)); return v; });
+          };
+        }
+        window.__exp12.log.push('call:' + fn);
+        window.__releaseExportErr = null;
+        window.__releaseExportPromise = window.editor[fn]()
+          .then(v => { window.__exp12.resolved = true; return v; })
+          .catch((e) => { window.__exp12.rejected = true; window.__releaseExportErr = (e && e.message) || String(e); throw e; });
+      }, kind);
+      // exportWord 先弹「导出 DOCX」确认框（_confirmDocxExport），必须点「导出」才会继续
+      if (kind === 'exportWord') {
+        await page.waitForFunction(() => !document.getElementById('docx-page-dialog').classList.contains('hidden'), null, { timeout: 10000 });
+        await page.click('.docx-page-ok');
+      }
+      // exportPDF 先弹通用确认框（showConfirmDialog → #confirm-dialog），同样须点「导出」
+      if (kind === 'exportPDF') {
+        await page.waitForFunction(() => !document.getElementById('confirm-dialog').classList.contains('hidden'), null, { timeout: 10000 });
+        await page.click('#confirm-dialog-confirm');
+      }
+      try {
+        await page.waitForFunction(() => !document.getElementById('export-result-dialog').classList.contains('hidden'), null, { timeout: 90000 });
+      } catch (e) {
+        // 超时：先抓导出 Promise 的报错与弹框现场，帮助定位是流程卡住还是异常
+        const diag = await page.evaluate(() => ({
+          err: window.__releaseExportErr,
+          resultHidden: document.getElementById('export-result-dialog')?.classList.contains('hidden'),
+          saveDlgOpen: document.getElementById('save-dialog') && !document.getElementById('save-dialog').classList.contains('hidden'),
+          docxDlgOpen: document.getElementById('docx-page-dialog') && !document.getElementById('docx-page-dialog').classList.contains('hidden'),
+          overlay: !!document.getElementById('tm-export-overlay'),
+          hasActiveTab: !!window.editor.activeTab,
+          activeTabPath: window.editor.activeTab && window.editor.activeTab.filePath,
+          exp12: window.__exp12,
+        }));
+        throw new Error('export-result-dialog 90s 未出现，现场：' + JSON.stringify(diag));
+      }
       await page.click('#export-result-cancel');
       await page.evaluate(async () => { await window.__releaseExportPromise; });
       assert(fs.existsSync(out) && fs.statSync(out).size > 0, `${kind} 应真实生成文件：${out}`);
@@ -415,6 +535,17 @@ async function main() {
     });
     assert(Math.abs(e.btnLeft - e.right) <= 1, `点击展开时按钮应即时贴合边框（滞后 ${Math.abs(e.btnLeft - e.right).toFixed(1)}px）`);
   });
+
+  // 收尾恢复界面状态：侧边栏收起等 UI 状态会被持久化（tizumark-settings），
+  // 不恢复的话用户重启应用会看到「侧边栏消失」（2026-12-30 实踩）。
+  try {
+    const page = ctx.page;
+    await page.evaluate(() => {
+      if (window.editor && window.editor.settings && window.editor.settings.sidebarHidden) {
+        window.editor.showSidebar();
+      }
+    });
+  } catch (_) { /* 页面可能已关闭，忽略 */ }
 
   console.log(`\n[release-e2e] ${passed} 通过 / ${failed} 失败（真实后端目录 ${TMP_ROOT}）`);
   cleanup();
