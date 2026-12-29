@@ -5656,7 +5656,8 @@ body.wysiwyg-table-dragging * { cursor: grabbing !important; user-select: none !
 .sidebar-float-btn {
   position: absolute;
   top: calc(50% - 81px);
-  z-index: 12;
+  /* 高于 .empty-welcome（90）：欢迎页显示时把手仍可点，否则按钮被盖住无法展开侧栏 */
+  z-index: 95;
   width: 16px;
   height: 50px;
   display: flex;
