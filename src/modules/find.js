@@ -865,6 +865,8 @@
         }
         totalEl.textContent = this.t('totalMatches', { n: total });
         resultsEl.innerHTML = '';
+        // 渲染顺序与 this.crossSearchFlat 完全一致：用 flatIdx 绑定点击项与「下一个匹配」游标
+        let flatIdx = 0;
         for (const file of results) {
           const group = document.createElement('div');
           group.className = 'cs-file-group';
@@ -877,11 +879,18 @@
             item.className = 'cs-match';
             const snippet = (m.line_text || '').trim().substring(0, 120);
             item.textContent = `${m.line}:${m.col}  ${snippet}`;
-            item.addEventListener('click', () => this.jumpToMatch(file.path, m.line, m.col, m.len || 0));
+            const idx = flatIdx++;
+            item.addEventListener('click', () => {
+              // 点击结果即设为当前项：高亮列表条目，并让「下一个匹配」从此条继续
+              this.crossSearchPos = idx;
+              this.csHighlightCurrent();
+              this.jumpToMatch(file.path, m.line, m.col, m.len || 0);
+            });
             group.appendChild(item);
           }
           resultsEl.appendChild(group);
         }
+        if (this.crossSearchPos >= 0) this.csHighlightCurrent();
       },
       async jumpToMatch(filePath, line, col, len) {
         const prevViewMode = this.viewMode;

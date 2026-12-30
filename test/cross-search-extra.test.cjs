@@ -224,3 +224,42 @@ test('crossSearch: Enter 键 — 无结果时重新搜索，有结果且 query �
   assert.strictEqual(searchCalled, false, '有结果且 query 未变时 Enter 不应重新搜索');
   cleanup(w);
 });
+
+test('crossSearch: 点击结果项应高亮当前条目并同步导航游标', async () => {
+  const { w } = await buildEnv(async (cmd) => {
+    if (cmd === 'search_in_files') return [
+      { path: '/proj/a.md', matches: [
+        { line: 1, col: 1, line_text: 'hello one' },
+        { line: 3, col: 5, line_text: 'say hello again' },
+      ] },
+      { path: '/proj/b.md', matches: [
+        { line: 2, col: 1, line_text: 'hello three' },
+      ] },
+    ];
+    return undefined;
+  });
+  await new Promise(r => setTimeout(r, 300));
+  const ed = w.editor;
+  const jumps = [];
+  ed.jumpToMatch = async (...args) => { jumps.push(args); };
+  ed.openCrossSearchDialog();
+  const dirRadio = w.document.querySelector('input[name="cs-scope"][value="dir"]');
+  dirRadio.checked = true;
+  dirRadio.dispatchEvent(new w.Event('change'));
+  w.document.getElementById('cs-dir').value = '/proj';
+  w.document.getElementById('cs-query').value = 'hello';
+  await ed.runCrossSearch();
+  const items = Array.from(w.document.querySelectorAll('#cs-results .cs-match'));
+  assert.strictEqual(items.length, 3);
+  assert.strictEqual(items.filter(el => el.classList.contains('current')).length, 0, '未点击时无高亮');
+  items[1].click();
+  assert.strictEqual(ed.crossSearchPos, 1, '点击第 2 条应同步「下一个匹配」游标');
+  assert.strictEqual(items[1].classList.contains('current'), true, '被点击结果应高亮');
+  assert.strictEqual(items[0].classList.contains('current'), false);
+  assert.strictEqual(items[2].classList.contains('current'), false);
+  assert.deepStrictEqual(jumps[0].slice(0, 2), ['/proj/a.md', 3], '应跳转到被点击的匹配');
+  items[2].click();
+  assert.strictEqual(items[2].classList.contains('current'), true, '再次点击应切换高亮');
+  assert.strictEqual(items[1].classList.contains('current'), false);
+  cleanup(w);
+});
