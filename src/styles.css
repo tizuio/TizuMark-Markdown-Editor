@@ -6797,6 +6797,79 @@ body.tree-dragging {
   max-width: 380px;
 }
 
+/* ---------- 分享为 ZIP 对话框（share-zip.js） ---------- */
+.share-dialog {
+  width: 440px;
+  max-width: 90vw;
+}
+
+/* 覆盖层内的通用 hidden 口径（#share-tree-loading 等依赖它隐藏；
+   项目里 .hidden 从来是组件内作用域规则，分享框必须自带一份） */
+.share-dialog.hidden,
+.share-dialog .hidden { display: none; }
+
+.share-dialog-content {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+/* 读取目录中：次级色小字 + 旋转 spinner（复用 pane-spin 关键帧） */
+#share-tree-loading {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: calc(var(--ui-font-size) * 0.9231);
+}
+#share-tree-loading::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 7px;
+  vertical-align: -2px;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--accent-color);
+  border-radius: 50%;
+  animation: pane-spin 0.7s linear infinite;
+}
+
+.share-dialog-footer {
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.share-count {
+  margin-right: auto;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* 树形复选直接复用侧边栏文件树的 .tree-node/.tree-row/.tree-arrow/.tree-icon/
+   .tree-label/.tree-children 全套样式（缩进/间距/配色/图标/展开箭头逐像素一致）；
+   这里只补分享场景所需的「整行可点 + 紧贴图标的复选框」 */
+.share-tree {
+  padding: 4px 0;
+}
+
+.share-tree .tree-row {
+  cursor: pointer;
+}
+
+/* 分享树是「整行点击 = 勾选」：抑制侧边栏 .tree-row:hover .tree-arrow 的单独灰块，
+   否则文件行空箭头占位会在复选框左侧显示一个无意义的小灰框 */
+.share-tree .tree-row:hover .tree-arrow {
+  background-color: transparent;
+}
+
+.share-tree .share-check {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent-color);
+  cursor: pointer;
+}
+
+
 .dialog-footer {
   display: flex;
   justify-content: flex-end;

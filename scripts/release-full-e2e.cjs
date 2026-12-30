@@ -128,6 +128,7 @@ async function installSaveDialogStub(page, savePath) {
     const api = window.TauriApi;
     if (!api || typeof api.dialogSave !== 'function') return;
     if (api.__e2eSaveStubbed) { window.__RELEASE_E2E_STUB_OK__ = true; return; }
+    const real = api.dialogSave;
     const stub = function (options) {
       return Promise.resolve(window.__RELEASE_E2E_SAVE_PATH__);
     };
@@ -136,9 +137,31 @@ async function installSaveDialogStub(page, savePath) {
       Object.defineProperty(api, 'dialogSave', { value: stub, configurable: true, writable: true });
       ok = api.dialogSave === stub;
     } catch (_) { ok = false; }
-    if (ok) { try { api.__e2eSaveStubbed = true; } catch (_) {} }
+    if (ok) {
+      try { api.__e2eRealDialogSave = real; api.__e2eSaveStubbed = true; } catch (_) {}
+    }
     window.__RELEASE_E2E_STUB_OK__ = ok;
   }, savePath);
+}
+
+// 收尾必须卸载保存对话框桩：否则残留桩会让用户之后点「分享/导出」时
+// 不弹原生另存为而直接写到本次用例的临时路径（2026-12-30 实踩「点分享直接生成压缩包」）
+async function uninstallSaveDialogStub(page) {
+  try {
+    await page.evaluate(() => {
+      const api = window.TauriApi;
+      if (!api || !api.__e2eSaveStubbed) return;
+      if (typeof api.__e2eRealDialogSave === 'function') {
+        Object.defineProperty(api, 'dialogSave', {
+          value: api.__e2eRealDialogSave, configurable: true, writable: true,
+        });
+      }
+      delete api.__e2eRealDialogSave;
+      delete api.__e2eSaveStubbed;
+      delete window.__RELEASE_E2E_SAVE_PATH__;
+      delete window.__RELEASE_E2E_STUB_OK__;
+    });
+  } catch (_) { /* 页面可能已关闭，忽略 */ }
 }
 
 async function connectPage() {
@@ -536,10 +559,95 @@ async function main() {
     assert(Math.abs(e.btnLeft - e.right) <= 1, `点击展开时按钮应即时贴合边框（滞后 ${Math.abs(e.btnLeft - e.right).toFixed(1)}px）`);
   });
 
-  // 收尾恢复界面状态：侧边栏收起等 UI 状态会被持久化（tizumark-settings），
-  // 不恢复的话用户重启应用会看到「侧边栏消失」（2026-12-30 实踩）。
+  // 14. 分享为 ZIP：对话框树形复选（真实工作区遍历）→ 真后端 export_share_zip 打包落盘 → 解压校验
+  await runCase('14. 分享为 ZIP（树形复选 + 真 Rust 打包 + 解压校验结构）', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const shareWs = path.join(TMP_ROOT, 'share-ws');
+    const docsDir = path.join(shareWs, 'docs');
+    const imgDir = docsDir; // 图片放 docs 下，作为相对引用资源
+    fs.mkdirSync(imgDir, { recursive: true });
+    const subDir = path.join(docsDir, 'sub');
+    fs.mkdirSync(subDir, { recursive: true });
+    fs.writeFileSync(path.join(shareWs, 'readme.md'), '# 索引\n[进入 A](docs/a.md)\n');
+    fs.writeFileSync(path.join(docsDir, 'a.md'), '# A\n\n![图](./img-a.png)\n');
+    fs.writeFileSync(path.join(docsDir, 'b.md'), '# B\n[互链](a.md)\n[跳到子文档](sub/c.md)\n[回到索引](../readme.md)\n');
+    fs.writeFileSync(path.join(imgDir, 'img-a.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    // 二级/三级引用链（带环）：b.md → sub/c.md → sub/c.png；b.md → ../readme.md → docs/a.md
+    fs.writeFileSync(path.join(subDir, 'c.md'), '# C\n![子图](./c.png)\n');
+    fs.writeFileSync(path.join(subDir, 'c.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d]));
+    const outZip = path.join(TMP_ROOT, 'exports', 'share-e2e.zip');
+    fs.mkdirSync(path.dirname(outZip), { recursive: true });
+    // dialogSave 桩返回固定输出路径（保存对话框另拦 plugin:dialog|save）
+    await page.evaluate((p) => { window.__RELEASE_E2E_SAVE_PATH__ = p; }, outZip);
+    // 打开分享对话框：真实遍历工作区
+    await page.evaluate(async (ws) => {
+      const ed = window.editor;
+      ed.workspaceFolder = ws;
+      if (!window.__shareDlg) {
+        window.__shareDlg = new window.ShareZip.ShareDialog({
+          listDir: async (dir) => {
+            const listing = await window.TauriApi.listDir({ path: dir });
+            return Array.isArray(listing) ? listing : (listing && listing.entries) || [];
+          },
+          readTextFile: (p2) => window.TauriApi.readFile({ path: p2 }),
+          dialogSave: () => Promise.resolve(window.__RELEASE_E2E_SAVE_PATH__),
+          exportShareZip: ({ items, outPath }) => window.TauriApi.exportShareZip({ items, outPath }),
+          t: (k) => k,
+          showToast: () => {},
+        });
+      }
+      await window.__shareDlg.open(ws);
+    }, shareWs);
+    await page.waitForFunction(() => {
+      const dlg = document.getElementById('share-dialog');
+      return dlg && !dlg.classList.contains('hidden')
+        && document.querySelectorAll('#share-tree input.share-check').length >= 1;
+    }, null, { timeout: 15000 });
+    // 懒加载文件树：顶层只有 docs 目录，需先点箭头展开才能看到其下 md/子目录
+    await page.evaluate(() => {
+      const cb = [...document.querySelectorAll('#share-tree input.share-check')]
+        .find(x => x.dataset.path.endsWith('/docs') || x.dataset.path === 'docs');
+      cb.closest('.tree-row').querySelector('.tree-arrow').click();
+    });
+    await page.waitForFunction(
+      () => document.querySelectorAll('#share-tree input.share-check').length >= 4,
+      null, { timeout: 15000 });
+    // 勾选 docs 文件夹（递归收录 a.md/b.md + 引用资源）
+    await page.evaluate(() => {
+      const boxes = [...document.querySelectorAll('#share-tree input.share-check')];
+      const target = boxes.find((cb) => cb.dataset.path.endsWith('/docs') || cb.dataset.path === 'docs');
+      target.checked = true;
+      target.dispatchEvent(new Event('change'));
+    });
+    // 点分享（真实链路：collectDocs → 引用提取 → dialogSave 桩 → exportShareZip 真 Rust 打包）
+    await page.evaluate(() => window.__shareDlg.confirm());
+    // 等文件落盘（Node 侧轮询）
+    let zipSize = 0;
+    for (let i = 0; i < 60; i++) {
+      try { zipSize = fs.statSync(outZip).size; if (zipSize > 0) break; } catch (_e) { /* 未落盘 */ }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    assert(zipSize > 0, 'zip 应真实落盘（' + outZip + '）');
+    // 解压校验（用 Rust 产物直接检查：zip 头 + 无毒简校验条目名——Node 无 zip 依赖，
+    // 用 PowerShell Expand-Archive 太重；这里校验 zip 本地文件头中的条目名串）
+    const bytes = fs.readFileSync(outZip);
+    const names = bytes.toString('latin1');
+    assert(names.includes('docs/a.md'), 'zip 应含 docs/a.md 条目');
+    assert(names.includes('docs/b.md'), 'zip 应含 docs/b.md 条目');
+    assert(names.includes('docs/img-a.png'), 'md 引用的图片资源应入包');
+    assert(names.includes('docs/sub/c.md'), '被引用 md 再引用的二级 md 应递归入包');
+    assert(names.includes('docs/sub/c.png'), '二级 md 引用的图片资源也应递归入包');
+    assert(names.includes('readme.md'), '目录外三级引用应入包且公共祖先自动扩大');
+    assert(names.includes('PK'), '应为合法 zip 文件头');
+    await page.evaluate(() => { const d = document.getElementById('share-dialog'); if (d) d.classList.add('hidden'); });
+  });
+
+  // 收尾恢复界面状态与原生保存对话框：
+  //  · 侧边栏收起等 UI 状态会被持久化（tizumark-settings），不恢复的话用户重启会看到「侧边栏消失」；
+  //  · 保存对话框桩必须卸载，否则用户之后点分享/导出不会弹原生另存为（2026-12-30 实踩）。
   try {
-    const page = ctx.page;
+    await uninstallSaveDialogStub(page);
     await page.evaluate(() => {
       if (window.editor && window.editor.settings && window.editor.settings.sidebarHidden) {
         window.editor.showSidebar();

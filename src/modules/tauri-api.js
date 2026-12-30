@@ -32,6 +32,8 @@
     'download_update_to_file', 'find_cached_update', 'install_cached_update',
     // PDF 导出：WebView2 PrintToPdf 直接落盘（绕开打印对话框与浏览器下载气泡）
     'print_to_pdf',
+    // 分享为 ZIP：前端下发「绝对路径 → zip 内相对路径」清单，Rust 读盘打包（大文件不走 IPC）
+    'export_share_zip',
   ];
 
   // 延迟求值：调用时才读取 invoke（根治白屏单点）

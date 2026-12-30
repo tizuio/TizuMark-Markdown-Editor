@@ -256,6 +256,7 @@
         this.updateFolderMenuLabel();
         setTitle('large-file-banner-close', t('closeNotice'));
         setTitle('large-file-banner-dont-remind', t('dontRemind'));
+        setTitle('btn-share', t('shareZip'));
         // fmt-icon-btn 系列（加粗/斜体/删除线/链接/图片/水平线/高亮/上标/下标）
         const fmtActionTitleKeys = {
           'insert-bold': 'bold',

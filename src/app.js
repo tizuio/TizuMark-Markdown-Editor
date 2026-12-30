@@ -259,6 +259,8 @@ class MarkdownEditor {
     this._bindMenuAction('btn-save', () => this.saveFile(), F);
     this._bindMenuAction('btn-save-as', () => this.saveAsFile(), F);
     this._bindMenuAction('btn-reload', () => this.reloadFile());
+    // 分享为 ZIP：树形复选工作区文档 → 生成含引用资源的分享包（share-zip.js）
+    this._bindMenuAction('btn-share', () => this.shareAsZip());
     // 侧边栏吸附把手（贴分隔线/左缘）：一键开关侧边栏（原「视图 → 侧边栏」菜单已移除）
     this._bindMenuAction('sidebar-float-btn', () => this.toggleSidebar());
     this._bindMenuAction('btn-reload-menu', () => this.reloadFile(), F);
@@ -337,6 +339,42 @@ class MarkdownEditor {
     if (this._handleKeydownBlocklist(e)) return;
     this._dispatchGlobalShortcut(e);
   }
+  // 分享为 ZIP（share-zip.js）：工具栏「分享」→ 树形复选对话框 → dialogSave → Rust 打包。
+  // 不依赖当前文档（无文档也可分享工作区），依赖 workspaceFolder。
+  async shareAsZip() {
+    if (!this.workspaceFolder) {
+      this.showToast(this.t('shareNoWorkspace'));
+      return;
+    }
+    const dlg = new window.ShareZip.ShareDialog({
+      // Rust list_dir 返回 DirListing { entries, truncated }；老 mock 可能是裸数组，两种口径都吃
+      listDir: async (dir) => {
+        const listing = await TauriApi.listDir({ path: dir });
+        return Array.isArray(listing) ? listing : (listing && listing.entries) || [];
+      },
+      readTextFile: (p) => TauriApi.readFile({ path: p }),
+      dialogSave: (opts) => TauriApi.dialogSave(opts),
+      exportShareZip: ({ items, outPath }) => TauriApi.exportShareZip({ items, outPath }),
+      t: (k, vars) => this.t(k, vars),
+      showToast: (m) => this.showToast(m),
+      showExportResult: null, // 结果反馈走 app.showExportResultDialog（见 confirm 内接线）
+    });
+    // ShareDialog.confirm 内部优先调用 deps.showResult；这里挂 app 的结果弹框
+    dlg.deps.showResult = async (out, skippedCount) => {
+      await this.showExportResultDialog(true, out,
+        skippedCount > 0 ? this.t('shareSkippedInfo', { n: skippedCount }) : undefined);
+    };
+    await dlg.open(this.workspaceFolder);
+  }
+
+  // 编辑器右键菜单动态态：折叠条目仅「源码模式 + 非空选区」可用（showContextMenu 钩子）
+  updateEditorMenuState() {
+    const item = document.getElementById('ctx-fold-selected');
+    if (!item) return;
+    const ok = this.viewMode === 'edit' && this.cm && !!this.cm.getSelection() && this.cm.getSelection().length > 0;
+    item.classList.toggle('disabled', !ok);
+  }
+
   executeMenuAction(action) {
     // 无文档时只放行文件树 / 文件夹类右键动作（它们不依赖 activeTab，且是空态恢复入口）
     if (!this.hasDoc() && !DOC_FREE_MENU_ACTIONS.includes(action)) return;
@@ -344,6 +382,12 @@ class MarkdownEditor {
       case 'cut': { const s = this.cm.getSelection(); if (s) { navigator.clipboard.writeText(s); this.cm.replaceSelection(''); } this.cm.focus(); break; }
       case 'copy': { const s = this.cm.getSelection(); if (s) navigator.clipboard.writeText(s); this.cm.focus(); break; }
       case 'paste': { navigator.clipboard.readText().then(t => { if (t) this.cm.replaceSelection(t); }).catch(() => {}); this.cm.focus(); break; }
+      // 源码模式手动折叠：选区扩整行 → collapsed textmark + 摘要 widget（source-fold.js）
+      case 'fold-selected-lines': {
+        if (this.viewMode !== 'edit' || !window.TMSourceFold) break;
+        window.TMSourceFold.foldSelection(this.cm);
+        break;
+      }
       case 'find-replace': this.toggleFindPanel(true); break;
       case 'select-all': this.cm.execCommand('selectAll'); break;
 

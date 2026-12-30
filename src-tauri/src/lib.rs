@@ -645,6 +645,89 @@ fn reveal_in_folder(path: String, is_dir: bool) -> Result<(), String> {
     Ok(())
 }
 
+// ---------- 分享为 ZIP ----------
+// 前端（share-zip.js）算好「绝对路径 → zip 内相对路径」清单后一次性下发；
+// 打包本体在这里（zip crate + deflate），大图片不走 IPC 传输。
+// 逐项容错：单个文件读不到（被删/被锁）不失败整体，记入 skipped 回传，
+// 前端在导出结果弹框提示「N 个文件已跳过」。
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ShareZipItem {
+    src: String,
+    dest: String,
+}
+
+/// 清洗 zip 内相对路径：统一 / 分隔、剥盘符与开头斜杠。
+/// 含 `..` 段（逃逸 zip 根）返回 None——前端以公共祖先为根生成，正常不会出现，
+/// 出现即视为脏数据跳过（防御 zip 条目路径逃逸）。
+fn sanitize_zip_dest(dest: &str) -> Option<String> {
+    let mut s = dest.trim().replace('\\', "/").to_string();
+    // 剥 Windows 盘符（C:/...）
+    let bytes = s.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' {
+        s = s[2..].trim_start_matches('/').to_string();
+    }
+    let s = s.trim_start_matches('/').to_string();
+    if s.is_empty() || s.split('/').any(|seg| seg == "..") {
+        return None;
+    }
+    Some(s)
+}
+
+#[tauri::command]
+fn export_share_zip(items: Vec<ShareZipItem>, out_path: String) -> Result<Vec<String>, String> {
+    if items.is_empty() {
+        return Err("items is empty".to_string());
+    }
+    if out_path.is_empty() {
+        return Err("out_path is empty".to_string());
+    }
+    let out = std::path::Path::new(&out_path);
+    if out.is_dir() {
+        return Err(format!("保存目标是一个文件夹，请填写 .zip 文件名：{}", out_path));
+    }
+    // Windows 另存为对话框允许填写尚未创建的子目录；自动建出父目录，避免 File::create 报 os error 3
+    if let Some(parent) = out.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("无法创建输出目录 {}: {}", parent.display(), e))?;
+        }
+    }
+    let file = fs::File::create(&out_path)
+        .map_err(|e| format!("无法创建输出文件 {}: {}", out_path, e))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .large_file(false);
+    let mut skipped: Vec<String> = Vec::new();
+    for item in &items {
+        let dest = match sanitize_zip_dest(&item.dest) {
+            Some(d) => d,
+            None => {
+                skipped.push(item.src.clone());
+                continue;
+            }
+        };
+        let data = match fs::read(&item.src) {
+            Ok(d) => d,
+            Err(e) => {
+                skipped.push(format!("{} ({})", item.src, e));
+                continue;
+            }
+        };
+        if let Err(e) = zip.start_file(&dest, options) {
+            return Err(format!("写入 ZIP 条目 {} 失败: {}", dest, e));
+        }
+        if let Err(e) = zip.write_all(&data) {
+            return Err(format!("写入 ZIP 条目 {} 失败: {}", dest, e));
+        }
+    }
+    zip.finish()
+        .map_err(|e| format!("完成 ZIP 写入失败: {}", e))?;
+    Ok(skipped)
+}
+
 #[derive(serde::Serialize)]
 struct FileMatch {
     path: String,
@@ -1735,7 +1818,8 @@ pub fn run() {
             find_cached_update,
             install_cached_update,
             // PDF 导出：WebView2 PrintToPdf 直接落盘（无打印对话框 / 无下载气泡）
-            print_to_pdf
+            print_to_pdf,
+            export_share_zip
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -2857,3 +2941,54 @@ fn test_build_cdp_print_params_outline_disabled() {
         state.0.lock().unwrap().remove("main");
         assert!(!close_taken_over(Some(&state), "main"), "销毁清理后应恢复放行");
     }
+
+#[cfg(test)]
+mod share_zip_tests {
+    use super::*;
+
+    #[test]
+    fn test_sanitize_zip_dest_normalizes_and_rejects_escape() {
+        assert_eq!(sanitize_zip_dest("docs/a.md"), Some("docs/a.md".into()));
+        assert_eq!(sanitize_zip_dest("docs\\sub\\b.png"), Some("docs/sub/b.png".into()));
+        assert_eq!(sanitize_zip_dest("/root/x.md"), Some("root/x.md".into()), "开头斜杠剥离");
+        assert_eq!(sanitize_zip_dest("C:/ws/a.md"), Some("ws/a.md".into()), "盘符剥离");
+        assert_eq!(sanitize_zip_dest("../escape.md"), None, ".. 逃逸拒绝");
+        assert_eq!(sanitize_zip_dest("a/../../b.md"), None, "嵌套 .. 逃逸拒绝");
+        assert_eq!(sanitize_zip_dest(""), None, "空路径拒绝");
+        assert_eq!(sanitize_zip_dest("C:"), None, "纯盘符拒绝");
+    }
+
+    #[test]
+    fn test_export_share_zip_packs_and_reports_skipped() {
+        let dir = std::env::temp_dir().join(format!("tizumark-share-{}", std::process::id()));
+        fs::create_dir_all(dir.join("docs/img")).unwrap();
+        fs::write(dir.join("docs/a.md"), "# A\n![图](img/a.png)").unwrap();
+        fs::write(dir.join("docs/img/a.png"), [1u8, 2, 3, 4]).unwrap();
+        let out = dir.join("out/nested/share.zip"); // 父目录不存在：export_share_zip 应自动创建
+        let items = vec![
+            ShareZipItem { src: dir.join("docs/a.md").to_string_lossy().to_string(), dest: "docs/a.md".into() },
+            ShareZipItem { src: dir.join("docs/img/a.png").to_string_lossy().to_string(), dest: "docs/img/a.png".into() },
+            ShareZipItem { src: dir.join("docs/missing.md").to_string_lossy().to_string(), dest: "docs/missing.md".into() },
+        ];
+        let skipped = export_share_zip(items, out.to_string_lossy().to_string()).unwrap();
+        assert_eq!(skipped.len(), 1, "缺失文件记入 skipped");
+        assert!(skipped[0].contains("missing.md"));
+        // 校验 zip 可读、条目齐全、内容一致
+        let f = fs::File::open(&out).unwrap();
+        let mut z = zip::ZipArchive::new(f).unwrap();
+        assert_eq!(z.len(), 2);
+        {
+            use std::io::Read;
+            let mut names = vec![];
+            for i in 0..z.len() { names.push(z.by_index(i).unwrap().name().to_string()); }
+            names.sort();
+            assert_eq!(names, vec!["docs/a.md".to_string(), "docs/img/a.png".to_string()]);
+            let mut s = String::new();
+            z.by_name("docs/a.md").unwrap().read_to_string(&mut s).unwrap();
+            assert_eq!(s, "# A\n![图](img/a.png)");
+        }
+        // 空清单报错
+        assert!(export_share_zip(vec![], out.to_string_lossy().to_string()).is_err());
+        fs::remove_dir_all(dir).ok();
+    }
+}

@@ -173,6 +173,10 @@
             const anchor = this._captureReadingAnchor?.();
             oldTab._previewFocusLine = anchor && anchor.previewLine != null
               ? Math.max(0, anchor.previewLine - 1) : (this._previewFocusLine || 0);
+            // 手动折叠行段随 tab 保存（同会话切回恢复；关闭/重启不保留，见 source-fold.js）
+            if (oldTab.filePath && window.TMSourceFold) {
+              window.TMSourceFold.setFolds(oldTab.filePath, window.TMSourceFold.snapshot(this.cm));
+            }
           }
           this.previewWindow = null;
           this.activeTabIndex = index;
@@ -223,6 +227,10 @@
           this.updateExternalChangeBanner();
           this.highlightTreeActiveFile();
           this.syncViewModeToTab();
+          // 恢复该文档的手动折叠（必须在 setValue 之后——setValue 清掉全部 textmark）
+          if (newTab.filePath && window.TMSourceFold) {
+            window.TMSourceFold.restoreFor(this.cm, newTab.filePath);
+          }
         } finally {
           if (needsPaneLoad) this._endPaneLoad();
         }
@@ -335,6 +343,8 @@
       // 的 _applyEmptyState()，避免重复 setValue 触发 CM 事件。
       async _removeTabNoPrompt(tab, removeIndex) {
         const previousActive = this.activeTab;
+        // 关闭标签 = 手动折叠记忆丢弃（重新打开同一文件不恢复；同会话切 tab 才保留）
+        if (tab.filePath && window.TMSourceFold) window.TMSourceFold.clearFor(tab.filePath);
         if (this._externalQueue) this._externalQueue = this._externalQueue.filter(t => t !== tab);
         if (this._missingQueue) this._missingQueue = this._missingQueue.filter(t => t !== tab);
         this.tabs.splice(removeIndex, 1);

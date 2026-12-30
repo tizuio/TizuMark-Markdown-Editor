@@ -38,6 +38,8 @@ base64 = "0.22"
 md-5 = "0.10"
 imagesize = "0.13"
 encoding_rs = "0.8"
+# 分享为 ZIP：本地打包（deflate 压缩，纯 Rust 实现，无系统依赖）
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
 regex = "1"
 # 系统字体枚举（fontdb 纯 Rust，跨平台：Windows 目录+macOS+Linux fontconfig）
 fontdb = "0.24"

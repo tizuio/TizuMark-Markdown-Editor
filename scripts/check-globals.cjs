@@ -46,6 +46,8 @@ const KNOWN_GLOBALS = new Set([
   'TMKatexHint', // KaTeX 命令补全（词表/上下文守卫/snippet 展开）
   'TMImeAnchor', // Existing upstream IME anchor module.
   'TMTableOps', // 表格纯函数操作（table-ops.js，行/列增删复用）— 2026-12-27 补登记，此前漏更新白名单致 check-globals 常红
+  'ShareZip', // 分享为 ZIP：选集展开/引用提取/公共祖先纯函数 + 树形复选对话框（share-zip.js）
+  'TMSourceFold', // 源码模式手动折叠：markText collapsed + 行段记忆（source-fold.js）
 ]);
 
 // 不锚行首：\bwindow\.[A-Z][A-Za-z0-9]*\s*=

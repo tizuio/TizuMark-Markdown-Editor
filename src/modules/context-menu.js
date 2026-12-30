@@ -164,6 +164,8 @@
         const menu = document.getElementById(menuId);
         if (!menu) return;
         if (this.updateTableOpMenuState) this.updateTableOpMenuState();
+        // 编辑器菜单动态态：折叠所选行仅在「源码模式 + 非空选区」可用（app.updateEditorMenuState）
+        if (menuId === 'context-menu-editor' && this.updateEditorMenuState) this.updateEditorMenuState();
         menu.classList.remove('hidden');
         menu.style.left = x + 'px';
         menu.style.top = y + 'px';
