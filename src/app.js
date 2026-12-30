@@ -292,20 +292,14 @@ class MarkdownEditor {
     // 合盖睡眠唤醒后的状态复位（详见 modules/lifecycle.js 的 initWakeRecovery）
     this.initWakeRecovery();
 
-    // 唤醒 / 外接屏重连时 WebView2 会连发 resize；这里原来是每事件同步跑布局逻辑，
-    // 与 CM5 自身的 resize→setSize() 清缓存全量重测叠加会形成布局抖动。防抖合并成一次。
-    let resizeTimer = null;
-    window.addEventListener('resize', () => {
-      if (resizeTimer != null) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        resizeTimer = null;
-        this.updateMaximizeIcon();
-        this.updateSideButtons();
-        // 仅纵向分屏需要重算（像素高度依赖窗口高度）；横向用 flex 比例自动跟随窗口缩放，
-        // 重算反而会在窗口变小时把预览固定成大 px 宽、编辑器(basis 0)挤成 0 宽 → 分栏消失
-        if (this.settings.splitOrientation === 'vertical') this.applyPreviewPaneWidth();
-      }, 80);
-    });
+    // 唤醒 / 外接屏重连 / 最大化窗口会连发 resize；Windows 部分场景只发 Tauri 原生
+    // 窗口事件、DOM resize 漏发。这里原来是 80ms 防抖只更新图标/把手，终态重排交给
+    // CM5 自带的 resize→setSize() 100ms 防抖且之后无二次重测 → 最大化后约 100ms
+    // 「排版空窗」，WebView2 重合成撞上即整窗白帧（issue #139）。
+    // 改由 initWindowResizeRecheck 统一管理：双触发源汇入单一「停稳体检」——
+    // 事件静默 160ms 才动手（连发自动合并）、拖拽中只标记结束补跑、组字/刚输入让位、
+    // 终态重测 + 锚点恢复 + WYSIWYG 遮罩重建（详见 modules/layout.js 顶部说明）。
+    this.initWindowResizeRecheck();
 
     // 应用退出时全量 revoke Blob URL，避免 WebView 存活期内泄漏（LRU 兜底外的一刀切）
     window.addEventListener('beforeunload', (e) => {

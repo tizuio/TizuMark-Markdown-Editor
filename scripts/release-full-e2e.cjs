@@ -643,6 +643,66 @@ async function main() {
     await page.evaluate(() => { const d = document.getElementById('share-dialog'); if (d) d.classList.add('hidden'); });
   });
 
+  // 15. issue#139 最大化/还原回归：停稳体检（layout.js initWindowResizeRecheck）后
+  //     CM 渲染行必须覆盖视口末行（排版空窗收敛判定）；同时记录最大化瞬间的合成帧
+  //     字节量做「WebView2 合成空帧」诊断（DOM 完整但画面白 → 合成层问题，只诊断不断言，
+  //     排版问题由上面的渲染覆盖断言闭环）。
+  await runCase('15. issue#139 最大化/还原 20 次：停稳体检后 CM 渲染覆盖视口末行', async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // 前置：确保编辑器持有 markdown tab（用例 5 已开过；兜底新建），并从非最大化开始
+    await page.evaluate(() => {
+      const ed = window.editor;
+      if (!ed.activeTab || (ed.activeTab._kind || 'markdown') !== 'markdown') ed.newFile();
+    });
+    await page.evaluate(async () => { await window.__TAURI__.window.getCurrentWindow().unmaximize(); });
+    await sleep(400);
+    const probe = () => page.evaluate(() => {
+      const cm = window.editor.cm;
+      const si = cm.getScrollInfo();
+      const bottomLine = Math.min(cm.lineCount() - 1, cm.lineAtHeight(si.top + si.clientHeight - 2, 'local'));
+      return {
+        rendered: bottomLine >= cm.display.viewFrom && bottomLine <= cm.display.viewTo,
+        bottomLine, viewFrom: cm.display.viewFrom, viewTo: cm.display.viewTo,
+        domOk: !!document.querySelector('.CodeMirror-code') && document.body.getClientRects().length > 0,
+      };
+    });
+    let compositeFrames = [];
+    for (let i = 0; i < 20; i++) {
+      const maximized = await page.evaluate(async () => {
+        await window.__TAURI__.window.getCurrentWindow().maximize();
+        return true;
+      });
+      assert(maximized, `第 ${i + 1} 轮 maximize 调用失败`);
+      // 合成帧诊断：仅前 3 轮，在停稳体检动手前（~60ms）抓一帧
+      if (i < 3) {
+        try {
+          const shot = await page.screenshot({ type: 'jpeg', quality: 15 });
+          compositeFrames.push({ round: i + 1, bytes: shot.length });
+        } catch (_) { compositeFrames.push({ round: i + 1, bytes: -1 }); }
+      }
+      await sleep(450); // > 稳定静默 160ms + 硬兜底 600ms 内的体检必然已执行
+      const st = await probe();
+      assert(st.rendered && st.domOk,
+        `第 ${i + 1} 轮最大化停稳后 CM 未渲染视口末行：${JSON.stringify(st)}`);
+      await page.evaluate(async () => { await window.__TAURI__.window.getCurrentWindow().unmaximize(); });
+      await sleep(450);
+      const st2 = await probe();
+      assert(st2.rendered && st2.domOk,
+        `第 ${i + 1} 轮还原后 CM 未渲染视口末行：${JSON.stringify(st2)}`);
+    }
+    console.log(`       [诊断] 最大化瞬间合成帧字节量（排版体检前）：${JSON.stringify(compositeFrames)}`);
+    // 终态：CM 视口行数应随窗口变大而增长（停稳体检确实在终态重测，而非停留在旧尺寸）
+    const growth = await page.evaluate(async () => {
+      await window.__TAURI__.window.getCurrentWindow().maximize();
+      await new Promise((r) => setTimeout(r, 700));
+      const cm = window.editor.cm;
+      return { viewH: cm.display.wrapper.clientHeight, lines: cm.display.viewTo - cm.display.viewFrom };
+    });
+    assert(growth.viewH > 500, `最大化后编辑器视口高度应显著增长：${JSON.stringify(growth)}`);
+    await page.evaluate(async () => { await window.__TAURI__.window.getCurrentWindow().unmaximize(); });
+    await sleep(400);
+  });
+
   // 收尾恢复界面状态与原生保存对话框：
   //  · 侧边栏收起等 UI 状态会被持久化（tizumark-settings），不恢复的话用户重启会看到「侧边栏消失」；
   //  · 保存对话框桩必须卸载，否则用户之后点分享/导出不会弹原生另存为（2026-12-30 实踩）。

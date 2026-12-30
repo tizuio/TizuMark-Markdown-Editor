@@ -26,58 +26,269 @@
         if (this._syncFoldButtons) this._syncFoldButtons();
       },
         toggleSidebar() {
-          const sidebar = document.getElementById('outline-sidebar');
-          const wasHidden = sidebar.classList.contains('hidden');
-          if (wasHidden) {
-            sidebar.style.width = (this.settings.outlineWidth ?? 240) + 'px';
-            sidebar.classList.remove('hidden');
-          } else {
-            this.settings.outlineWidth = sidebar.offsetWidth;
-            sidebar.style.width = '';
-            // #134：applySidebarState 展开态写了 inline min-width（230px），不清会压过
-            // .outline-sidebar.hidden{min-width:0} → hidden 类挂上了但真实宽度仍 230px
-            sidebar.style.minWidth = '';
-            sidebar.classList.add('hidden');
-          }
-          this.settings.sidebarHidden = sidebar.classList.contains('hidden');
-          this.saveSettings();
-          this.updateSidebarChecks();
-          if (!sidebar.classList.contains('hidden')) {
-            this.updateOutline();
-          }
-          this.updateSideButtons();
-        },
+        const sidebar = document.getElementById('outline-sidebar');
+        const wasHidden = sidebar.classList.contains('hidden');
+        // issue #139：显隐/宽度统一走 setSidebarVisibility（含 #134 的 min-width 清理、
+        // 收起前有效宽度记忆），不再保留独立分支，杜绝两套口径再分叉。
+        // wasHidden = 收起态 → 本点击是「展开」；当前可见 → 本点击是「收起」
+        this.setSidebarVisibility(wasHidden);
+        this.saveSettings();
+        this.updateSidebarChecks();
+        if (!sidebar.classList.contains('hidden')) {
+          this.updateOutline();
+        }
+        this.updateSideButtons();
+      },
         // 仅确保侧边栏可见（分屏改造后无 Tab 切换，文件/大纲双面板常显）。
-        showSidebar() {
-          const sidebar = document.getElementById('outline-sidebar');
-          if (sidebar.classList.contains('hidden')) {
-            sidebar.style.width = (this.settings.outlineWidth ?? 240) + 'px';
-            sidebar.classList.remove('hidden');
-            this.settings.sidebarHidden = false;
-            this.saveSettings();
+      showSidebar() {
+        const sidebar = document.getElementById('outline-sidebar');
+        if (sidebar.classList.contains('hidden')) {
+          // issue #139 侧栏口径统一：显隐/宽度只走 setSidebarVisibility 一个写入口
+          this.setSidebarVisibility(true);
+          this.saveSettings();
+        }
+        this.updateSidebarChecks();
+        this.updateSideButtons();
+        if (!sidebar.classList.contains('hidden')) this.updateOutline();
+      },
+      /**
+       * 侧边栏显隐/宽度的唯一写入口（issue #139）。
+       *
+       * 背景：toggleSidebar 与 applySidebarState 是两套独立代码，v1.4.0 的 toggleSidebar
+       * 收起时漏清 applySidebarState 展开时写的 inline min-width（230px）→ hidden 类挂上
+       * 但侧栏仍占位（#134，1147fe0 已修）。为防再分叉，收口成单一函数：
+       *   - 可见：宽度 = clamp(SIDEBAR_MIN_WIDTH, settings.outlineWidth ?? 240)，同时写
+       *     inline width + min-width（与旧 applySidebarState 展开分支逐字段一致）；
+       *   - 隐藏：清 width + min-width，挂 hidden 类（真实宽度归 0，CSS 无需 !important）；
+       *   - 隐藏前只在量到的宽度有效（≥ 下限）时记住 settings.outlineWidth——jsdom 无布局
+       *     offsetWidth 恒 0、异常时刻可能量到异常值，不设防会把用户拖好的宽度洗回默认。
+       * settings.sidebarHidden 也由这里统一维护；调用方自行 saveSettings / 更新菜单与把手。
+       */
+      setSidebarVisibility(visible) {
+        const sidebar = document.getElementById('outline-sidebar');
+        if (!sidebar) return;
+        const minWidth = window.TMConst.SIDEBAR_MIN_WIDTH;
+        if (visible) {
+          sidebar.style.width = Math.max(minWidth, this.settings.outlineWidth ?? 240) + 'px';
+          sidebar.style.minWidth = minWidth + 'px';
+          sidebar.classList.remove('hidden');
+          this.settings.sidebarHidden = false;
+        } else {
+          // 旧会话可能保存过低于下限的宽度（或用户改小 UI 语言/字号），恢复时一并钳制
+          if (!sidebar.classList.contains('hidden')
+              && sidebar.offsetWidth >= minWidth) {
+            this.settings.outlineWidth = sidebar.offsetWidth;
           }
-          this.updateSidebarChecks();
-          this.updateSideButtons();
-          if (!sidebar.classList.contains('hidden')) this.updateOutline();
-        },
-        applySidebarState() {
-          const sidebar = document.getElementById('outline-sidebar');
-          const minWidth = window.TMConst.SIDEBAR_MIN_WIDTH;
-          if (this.settings.sidebarHidden) {
-            sidebar.style.width = '';
-            sidebar.style.minWidth = '';
-            sidebar.classList.add('hidden');
-          } else {
-            // 旧会话可能保存过低于下限的宽度（或用户改小 UI 语言/字号），恢复时一并钳制
-            sidebar.style.width = Math.max(minWidth, this.settings.outlineWidth ?? 240) + 'px';
-            sidebar.style.minWidth = minWidth + 'px';
-            sidebar.classList.remove('hidden');
+          sidebar.style.width = '';
+          sidebar.style.minWidth = '';
+          sidebar.classList.add('hidden');
+          this.settings.sidebarHidden = true;
+        }
+      },
+      applySidebarState() {
+        // 可见性/宽度交给唯一写入口；本方法保留「调用方依赖的完整行为」：
+        // 侧栏内部比例（applySplitterRatio）与面板折叠态（applyPanelCollapse）重算，
+        // files.js 等旧调用点在打开工作区/恢复会话时依赖这些副作用。
+        this.setSidebarVisibility(!this.settings.sidebarHidden);
+        this.updateSidebarChecks();
+        this.updateSideButtons();
+        this.applySplitterRatio();
+        this.applyPanelCollapse();
+      },
+
+      // ---------- 窗口尺寸「停稳体检」（issue #139 最大化白屏主修） ----------
+      //
+      // 背景：app.js 原 resize 防抖 80ms 只更新图标/把手，终态重排交给 CM5 自带的
+      // resize→setSize() 100ms 防抖，且之后无二次重测——最大化后存在约 100ms「排版空窗」
+      // （WebView 视口已变大，CM 只渲染了旧高度的行区间）。WebView2 在 Windows 11 最大化
+      // 重合成时撞上这个空窗即整窗白帧，用户交互触发刷新才恢复。
+      //
+      // 设计（三轮方案收敛）：
+      //   1. 双触发源（DOM resize + Tauri 原生 onResized，Windows 部分场景 DOM resize 漏发）
+      //      汇入单一 scheduleStableRecheck，同一次尺寸变化只排一个任务（防抖去重）；
+      //   2. 停稳判定：最后一个事件后静默 160ms 才动手（连发事件自动合并，杜绝
+      //      「每次事件排一个全量重排」的定时风暴）；停稳后再连续两帧尺寸一致才执行，
+      //      不稳定最多重试到 ~0.6s 兜底硬跑；
+      //   3. 分栏/侧栏拖拽中（body.is-resizing*）只标记待体检、完全不动手，三个 mouseup
+      //      拖拽结束处理器会补跑一次；
+      //   4. 组字中/刚输入 300ms 内让位（防遮罩全量重建吞字），静默 300ms 重试、总让位
+      //      上限 3s，超时低优先级补做（重建后还原选区，不丢光标）；
+      //   5. 体检本体（_doStableRecheck）：横向分屏只重测编辑器不重算宽度（flex 比例自动
+      //      跟随，重算反而把预览钉死成大 px、编辑器挤成 0 宽——历史坑）；滚动同步抑制
+      //      放 try/finally 同步执行 + 无超时残留风险；锚点在停稳时刻取，用户期间滚动过
+      //      也以新位置为准，不拽回旧位置。
+      initWindowResizeRecheck() {
+        // 重复初始化防御（窗口重建场景）：先摘旧监听
+        if (this._windowRecheckDispose) { try { this._windowRecheckDispose(); } catch (_) {} }
+        const self = this;
+        let disposed = false;
+        const unsubs = [];
+        this._recheckLastInput = 0;
+        this._recheckFirstEvent = null;
+        this._recheckLastWin = null;
+        this._recheckPending = false;
+
+        // 最近编辑输入时间戳：让位判定用（keydown 捕获即可，不需要区分按键含义）
+        let inputField = null;
+        try { inputField = this.cm && this.cm.getInputField ? this.cm.getInputField() : null; } catch (_) {}
+        if (inputField) {
+          const markInput = () => { if (!disposed) this._recheckLastInput = Date.now(); };
+          try { inputField.addEventListener('keydown', markInput, true); } catch (_) {}
+          unsubs.push(() => { try { inputField.removeEventListener('keydown', markInput, true); } catch (_) {} });
+        }
+
+        // Tauri 原生窗口尺寸事件（ime-anchor.js 同款订阅口径）
+        try {
+          const win = (typeof TauriApi !== 'undefined' && TauriApi.currentWindow) ? TauriApi.currentWindow() : null;
+          if (win && typeof win.onResized === 'function') {
+            Promise.resolve(win.onResized(() => self.scheduleStableRecheck()))
+              .then((off) => { if (typeof off === 'function') unsubs.push(off); })
+              .catch(() => {});
           }
-          this.updateSidebarChecks();
-          this.updateSideButtons();
-          this.applySplitterRatio();
-          this.applyPanelCollapse();
-        },
+        } catch (_) { /* 非 Tauri 环境跳过 */ }
+
+        // DOM resize 兜底（非 Tauri / 测试场景）
+        const domHandler = () => self.scheduleStableRecheck();
+        try { window.addEventListener('resize', domHandler); } catch (_) {}
+        unsubs.push(() => { try { window.removeEventListener('resize', domHandler); } catch (_) {} });
+
+        this._windowRecheckDispose = () => {
+          disposed = true;
+          this._recheckDisposed = true;
+          clearTimeout(this._recheckTimer);
+          clearTimeout(this._recheckHardTimer);
+          this._recheckTimer = null;
+          this._recheckHardTimer = null;
+          for (const off of unsubs) { try { off(); } catch (_) {} }
+        };
+      },
+
+      /**
+       * 尺寸变化统一入口：重置「停稳」计时（160ms 静默），并安排 600ms 硬兜底
+       * （防 rAF 节流/事件缺失导致永远等不到停稳）。同一次变化的重复事件只清/排计时器，
+       * 不做任何重活。
+       */
+      scheduleStableRecheck() {
+        if (this._recheckDisposed) return;
+        const now = Date.now();
+        if (this._recheckFirstEvent == null) this._recheckFirstEvent = now;
+        this._recheckLastEvent = now;
+        clearTimeout(this._recheckTimer);
+        this._recheckTimer = setTimeout(() => this._runStableRecheck(), this._recheckStableMs || 160);
+        if (this._recheckHardTimer == null) {
+          this._recheckHardTimer = setTimeout(() => {
+            this._recheckHardTimer = null;
+            this._runStableRecheck();
+          }, this._recheckHardCapMs || 600);
+        }
+      },
+
+      /** 停稳计时到期：过闸门（拖拽/组字/刚输入），过了才真正体检。 */
+      _runStableRecheck() {
+        if (this._recheckDisposed) return;
+        const now = Date.now();
+        const dragging = document.body.classList.contains('is-resizing')
+          || document.body.classList.contains('is-resizing-row');
+        if (dragging) {
+          // 拖拽中只标记待体检；三个拖拽 mouseup 处理器会补跑
+          this._recheckPending = true;
+          return;
+        }
+        const composing = !!this._wysiwygComposing;
+        const recentInput = !!this._recheckLastInput && (now - this._recheckLastInput) < 300;
+        if (composing || recentInput) {
+          // 让位：静默 300ms 重试；总让位上限 3s（自首个事件起算），超时低优先级补做
+          const waited = now - (this._recheckFirstEvent || now);
+          if (waited < 3000) {
+            clearTimeout(this._recheckTimer);
+            this._recheckTimer = setTimeout(() => this._runStableRecheck(), 300);
+            return;
+          }
+        }
+        this._recheckPending = false;
+        this._recheckFirstEvent = null;
+        clearTimeout(this._recheckHardTimer);
+        this._recheckHardTimer = null;
+        this._doStableRecheck(composing || recentInput);
+      },
+
+      /**
+       * 停稳体检本体：图标/把手总是更新；尺寸真的变了才做重排（终态重测 + 锚点恢复 +
+       * WYSIWYG 遮罩重建）。全部同步执行、try/finally 恢复滚动同步，无状态残留路径。
+       */
+      _doStableRecheck(sizeMaybeStale) {
+        const cm = this.cm;
+        this.updateMaximizeIcon();
+        this.updateSideButtons();
+        if (!cm) return;
+        const w = window.innerWidth, h = window.innerHeight;
+        const winKey = w + 'x' + h;
+        const unchanged = this._recheckLastWin === winKey && !sizeMaybeStale;
+        this._recheckLastWin = winKey;
+        if (unchanged) return; // 同一尺寸下的重复体检只更新图标/把手
+
+        const container = document.querySelector('.editor-container');
+        const dualPane = container && !container.classList.contains('preview-mode')
+          && !container.classList.contains('wysiwyg-mode')
+          && !container.classList.contains('text-only')
+          && !container.classList.contains('editor-collapsed')
+          && !container.classList.contains('preview-collapsed');
+
+        // 与 toggleSplitOrientation 同口径：保留原滚动抑制值（不用 _resumeScroll——
+        // 它无条件置 true，会覆盖其他模块的抑制态），finally 必还
+        const prevCanScroll = this._canScroll
+          ? { editor: this._canScroll.editor, preview: this._canScroll.preview }
+          : null;
+        if (this._canScroll) { this._canScroll.editor = false; this._canScroll.preview = false; }
+        this._scrollThrottleTimer = null;
+        this._scrollThrottlePending = null;
+        clearTimeout(this._scrollDebounceTimer);
+        this._scrollDebounceTimer = null;
+        try {
+          // 锚点在「停稳时刻」取：最大化期间用户滚过滚轮，这里就是新位置，不会拽回旧位置
+          let anchorLine = null;
+          let prevScroll = null;
+          try {
+            const si = cm.getScrollInfo();
+            prevScroll = { left: si.left || 0, top: si.top || 0 };
+            anchorLine = cm.lineAtHeight(si.top, 'local') + 1;
+          } catch (_) { /* 锚点失效时回退像素值 */ }
+
+          // 纵向分屏像素高度依赖窗口高度需要重算；横向 flex 比例自动跟随（历史坑：重算
+          // 会在窗口变小时把预览钉死成大 px、编辑器挤成 0 宽 → 分栏消失）
+          if (dualPane && this.settings.splitOrientation === 'vertical') {
+            this.applyPreviewPaneWidth();
+          }
+          cm.refresh();
+
+          // WYSIWYG：refresh 后行高/坐标已稳定才重建遮罩（theme.js applyViewMode 同序）。
+          // 全量重建会移除活动选区覆盖的 textmark，先存后还选区，避免丢光标/选区。
+          if (this.viewMode === 'wysiwyg') {
+            let sels = null;
+            try { sels = cm.listSelections(); } catch (_) {}
+            try { this.renderWysiwygMasks(); } catch (_) {}
+            try { if (sels && sels.length) cm.setSelections(sels); } catch (_) {}
+          }
+
+          // 按锚点恢复滚动（锚点与宽度无关），像素值兜底
+          let ok = false;
+          if (anchorLine != null) {
+            try {
+              const targetTop = cm.heightAtLine(Math.max(0, anchorLine - 1), 'local');
+              if (typeof targetTop === 'number') {
+                cm.scrollTo(prevScroll ? prevScroll.left : 0, targetTop);
+                ok = true;
+              }
+            } catch (_) {}
+          }
+          if (!ok && prevScroll) cm.scrollTo(prevScroll.left, prevScroll.top);
+        } finally {
+          if (prevCanScroll && this._canScroll) {
+            this._canScroll.editor = prevCanScroll.editor;
+            this._canScroll.preview = prevCanScroll.preview;
+          }
+        }
+      },
       updateSidebarChecks() {
         // 原「视图 → 侧边栏」菜单已移除，勾选同步不再需要；保留钩子供未来菜单项复用。
       },
@@ -190,6 +401,8 @@
           document.body.classList.remove('is-resizing');
           this.settings.outlineWidth = Math.max(window.TMConst.SIDEBAR_MIN_WIDTH, sidebar.offsetWidth);
           this.saveSettings();
+          // 拖拽期间「停稳体检」只标记待跑，结束在这里补跑（issue #139）
+          this.scheduleStableRecheck();
         });
       },
       updateOutlineCheck() {
@@ -247,6 +460,8 @@
             this.settings.filesPanelRatio = filesPanel.offsetHeight / avail;
             this.saveSettings();
           }
+          // 拖拽期间「停稳体检」只标记待跑，结束在这里补跑（issue #139）
+          this.scheduleStableRecheck();
         });
       },
       // 按 settings.filesPanelRatio 还原上下比例（init / 启动 / 切换主题后调用）
@@ -896,6 +1111,8 @@
             this.settings.editorSplitRatioH = Math.min(0.8, Math.max(0.2, (total - ph) / total));
           }
           this.saveSettings();
+          // 拖拽期间「停稳体检」只标记待跑，结束在这里补跑（issue #139）
+          this.scheduleStableRecheck();
         };
 
         resizer.addEventListener('mousedown', (e) => {

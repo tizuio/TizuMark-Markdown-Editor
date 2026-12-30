@@ -181,7 +181,12 @@ test('T8 接线与兜底防回退（静态契约）', () => {
   const cooldownIdx = notifySrc.indexOf('_wakeRecoveredAt');
   assert.ok(probeIdx > -1 && cooldownIdx > probeIdx,
     '心跳必须搭在既有 1.5s 轮询上，且位于冷却检查之前');
-  assert.ok(/resizeTimer\s*=\s*setTimeout/.test(appSrc), 'resize 必须防抖');
+  // 2026-12-30 issue#139：resize 从 app.js 80ms 防抖升级为 layout.js「停稳体检」
+  // （initWindowResizeRecheck + scheduleStableRecheck），防抖语义保留（clearTimeout+setTimeout 链）
+  assert.ok(/initWindowResizeRecheck\(\)/.test(appSrc), 'resize 必须接入停稳体检（initWindowResizeRecheck）');
+  assert.ok(/clearTimeout\(this\._recheckTimer\)[\s\S]{0,120}this\._recheckTimer = setTimeout/.test(
+    require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'modules', 'layout.js'), 'utf8')),
+    '停稳体检必须防抖（clearTimeout + setTimeout 链）');
   assert.ok(notifySrc.includes('guardedPass') && notifySrc.includes('_wakeRecoveredAt'),
     '外部变更轮询必须尊重唤醒冷却窗口');
   assert.ok(notifySrc.includes("window.addEventListener('focus', guardedPass)"));
