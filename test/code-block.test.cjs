@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const { createPreviewDom, loadHljs, B } = require('./helpers/dom.js');
 const { renderMarkdown } = require('../src/unified-renderer.js');
 const { processCodeBlocks } = require('../src/modules/code-block.js');
+const { getRawCodeText } = require('../src/modules/preview-post.js');
 
 function renderInto(preview, md) {
   preview.innerHTML = renderMarkdown(md, { softBreaks: false });
@@ -28,6 +29,46 @@ function structureOf(preview) {
 
 const SAMPLE = 'function binarySearch(arr, target) {\n  let left = 0;\n  console.log(binarySearch([1, 3, 5], 7));\n}\n';
 const MD = B + B + B + 'javascript\n' + SAMPLE + B + B + B;
+
+test('语言标识来自围栏，自动高亮不改变纯文本标识，复制不含标识', () => {
+  const { preview, window } = createPreviewDom();
+  const hljs = loadHljs(window);
+  const fence = B.repeat(3);
+  const languages = ['cpp', 'yaml', 'json', 'text', '', 'c#', 'custom-lang'];
+  const md = languages.map(lang => fence + lang + '\n' + SAMPLE + fence).join('\n\n');
+  const cache = new Map();
+  for (let pass = 0; pass < 2; pass++) {
+    renderInto(preview, md);
+    const opts = { hljs, cache, lineNumbers: true };
+    processCodeBlocks(preview, opts);
+    processCodeBlocks(preview, opts);
+    const blocks = [...preview.querySelectorAll('pre code')];
+    assert.deepStrictEqual(blocks.map(b => b.dataset.codeLanguage),
+      ['C++', 'YAML', 'JSON', '', '', 'C#', 'custom-lang']);
+    for (const block of blocks) assert.strictEqual(getRawCodeText(block.parentElement), SAMPLE.trimEnd());
+  }
+  assert.strictEqual(cache.size, languages.length);
+});
+
+test('相同文本的不同围栏语言不串用高亮缓存', () => {
+  const { preview, window } = createPreviewDom();
+  const opts = { hljs: loadHljs(window), cache: new Map() };
+  for (const lang of ['text', 'javascript', 'text', 'javascript']) {
+    renderInto(preview, B.repeat(3) + lang + '\nconst x = 1;\n' + B.repeat(3));
+    processCodeBlocks(preview, opts);
+    assert.strictEqual(!!preview.querySelector('.hljs-keyword'), lang === 'javascript');
+  }
+});
+
+test('无高亮库仍显示语言标识，图表与公式不加标识', () => {
+  const { preview } = createPreviewDom();
+  const languages = ['cpp', 'yaml', 'json', 'text', '', 'mermaid', 'mmd', 'flowchart', 'math', 'katex'];
+  preview.innerHTML = languages.map(lang => '<pre><code class="' + (lang ? 'language-' + lang : '') + '">demo</code></pre>').join('');
+  processCodeBlocks(preview, { cache: new Map() });
+  assert.deepStrictEqual([...preview.querySelectorAll('[data-code-language]')].map(b => b.dataset.codeLanguage),
+    ['C++', 'YAML', 'JSON', '', '']);
+  assert.strictEqual(getRawCodeText(preview.querySelector('pre')), 'demo');
+});
 
 test('代码块基础结构合法（行号关闭）', async () => {
   const { preview } = createPreviewDom();

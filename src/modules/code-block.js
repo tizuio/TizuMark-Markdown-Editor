@@ -19,10 +19,20 @@ function escapeHTML(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 }
 
+// 只展示围栏声明的语言。自动检测只用于高亮，不参与标签或缓存键。
+function setCodeLanguage(block, hljs) {
+  const lang = block.className.match(/(?:^|\s)language-(\S+)/)?.[1] || '';
+  if (/^(math|mermaid|flowchart|mmd|katex)$/.test(lang)) return null;
+  let label;
+  if (!lang || /^(text|txt|plaintext)$/i.test(lang)) label = ''; // 由 CSS 显示本地化的纯文本文案
+  else if (/^cpp$/i.test(lang)) label = 'C++';
+  else if (/^(yaml|json|html|xml)$/i.test(lang)) label = lang.toUpperCase();
+  else label = hljs?.getLanguage(lang)?.name || lang;
+  block.dataset.codeLanguage = label;
+  return lang;
+}
+
 function detectLanguage(hljs, block) {
-  const cls = block.className || '';
-  const m = cls.match(/language-([a-zA-Z0-9_-]+)/);
-  if (m) return m[1];
   try {
     const auto = hljs.highlightAuto(block.textContent);
     return auto.language || null;
@@ -71,12 +81,12 @@ function processCodeBlocks(preview, opts) {
   if (typeof hljs !== 'undefined' && hljs) {
     try {
       preview.querySelectorAll('pre code').forEach((block) => {
-        const cls = block.className || '';
-        if (/language-(math|mermaid|flowchart|mmd|katex)/.test(cls)) return;
         // 已包裹过（上一次渲染的结果）直接跳过，避免对已包 code-line 的内容重复切分/高亮
         if (block.querySelector('.code-scroll')) return;
-        // 缓存键纳入行号状态：开/关行号不共用可能不匹配 display 规则的缓存
-        const key = block.textContent + '|' + (lineNumOn ? 1 : 0);
+        const sourceLang = setCodeLanguage(block, hljs);
+        if (sourceLang === null) return;
+        // 相同文本用不同语言高亮时不能共享缓存。语言类名不含换行。
+        const key = sourceLang + '\n' + block.textContent + '|' + (lineNumOn ? 1 : 0);
         const cached = cache.get(key);
         if (cached !== undefined) {
           block.innerHTML = cached;
@@ -94,7 +104,7 @@ function processCodeBlocks(preview, opts) {
           block.className = (block.className || '').replace(/\bhljs\b/g, '').trim();
         }
         // 先按原始文本拆分行并包裹行号，再对每行单独高亮，避免跨行 span 被切断。
-        const lang = detectLanguage(hljs, block);
+        const lang = sourceLang || detectLanguage(hljs, block);
         const lines = block.textContent.split('\n');
         const finalHtml = buildCodeScroll(lines, hljs, lang);
         block.innerHTML = finalHtml;
@@ -113,6 +123,7 @@ function processCodeBlocks(preview, opts) {
     try {
       preview.querySelectorAll('pre code').forEach((block) => {
         if (block.querySelector('.code-scroll')) return;
+        if (setCodeLanguage(block, hljs) === null) return;
         const lines = block.textContent.split('\n');
         block.innerHTML = buildCodeScrollNoHljs(lines);
       });

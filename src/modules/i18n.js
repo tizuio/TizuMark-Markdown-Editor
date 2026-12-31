@@ -22,6 +22,8 @@
       },
       applyLanguage() {
         const t = (k, p) => this.t(k, p);
+        // 已渲染的阅读预览和所见即所得代码块也随界面语言一起更新。
+        document.documentElement.style.setProperty('--code-plain-text', JSON.stringify(t('codePlainText')));
         const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
         const setPlaceholder = (id, text) => { const el = document.getElementById(id); if (el) el.placeholder = text; };
         const setTitle = (id, text) => { const el = document.getElementById(id); if (el) el.title = text; };

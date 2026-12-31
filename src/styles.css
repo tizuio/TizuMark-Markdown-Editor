@@ -3325,6 +3325,25 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
   position: relative;
 }
 
+/* 用代码块原有的顶部留白显示语言，不参与行号、滚动与复制。 */
+.preview-content pre > code[data-code-language]::before {
+  content: attr(data-code-language);
+  position: absolute;
+  top: 6px;
+  left: 16px;
+  max-width: calc(100% - 104px);
+  font: 600 11px/14px var(--font-preview);
+  color: color-mix(in srgb, var(--text-secondary) 65%, var(--text-primary));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+  pointer-events: none;
+}
+.preview-content pre > code[data-code-language=""]::before { content: var(--code-plain-text, "Text"); }
+.preview-content pre > code[data-code-language]:not(.hljs)::before { top: 1px; }
+.wysiwyg-block-mask pre > code[data-code-language]::before { max-width: calc(100% - 172px); }
+
 .copy-btn {
   position: absolute;
   top: 8px;
