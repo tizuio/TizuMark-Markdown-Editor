@@ -6424,7 +6424,10 @@ body.is-resizing-row .sidebar-h-resizer {
 }
 
 /* 拖树文件悬停编辑区（插入链接/图片）：容器 accent 描边落点提示 */
-.editor-container.tree-drop-insert {
+/* 编辑器插入落点高亮：.editor-pane（真实编辑区）——main.editor-container 含侧边栏，
+   不能作为落点判定目标（2027-01-01 修正：拖树文件到目录上被误判成编辑器插入） */
+.editor-container.tree-drop-insert,
+.editor-pane.tree-drop-insert {
   box-shadow: inset 0 0 0 2px var(--accent-color);
 }
 
