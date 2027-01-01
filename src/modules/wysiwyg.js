@@ -803,6 +803,9 @@
         this.settings.extendedSyntax === false ? 0 : 1,
         this.isDark ? 1 : 0,
         lnOn ? 1 : 0,
+        // issue#140：缓存 HTML 含 i18n 文案（复制按钮/语言徽章），语言切换必须整体失效，
+        // 否则跨语言切换一直显示旧语言文案（applySettings 本身不重渲染预览）。
+        this.settings.language || 'zh',
       ].join('|');
     },
     _wysiwygFinalHtmlCacheMap() {
@@ -1058,7 +1061,8 @@
         if (hitCell && self._wysiwygCellEditing && hitCell === self._wysiwygCellEditing.cell) return;
         // 代码块复制按钮：放行 click（拦截 mousedown 会吞掉 click、光标被拽到源码行，
         // 复制按钮点不动）。按钮自身已阻止冒泡，这里只需不 preventDefault。
-        if (ev.target && ev.target.closest && ev.target.closest('button.copy-btn')) return;
+        // 语言徽章（issue#140）同款放行：点击由 LangPicker 文档级委托接管（选语法写回围栏）。
+        if (ev.target && ev.target.closest && ev.target.closest('button.copy-btn, button.lang-badge')) return;
         // 块编辑按钮（2026-10-11 用户反馈 #4）：显式「进入本块编辑」入口——先取标记
         // 实时位置（撤遮罩后 mark 失效），再撤遮罩并把光标定位到块首行。
         const editBtnEl = ev.target && ev.target.closest ? ev.target.closest('button.block-edit-btn') : null;
@@ -1700,6 +1704,11 @@
         cache: (this._wysiwygHljsCache = this._wysiwygHljsCache || new Map()),
         // 行号开关与阅读模式同源：看 #preview 的 code-line-numbers 类（同一设置写入）
         lineNumbers: !!(this.preview && this.preview.classList.contains('code-line-numbers')),
+        // issue#140 语言徽章：i18n 文案；WYSIWYG 不盖章 base（stampBase:false）——
+        // data-source-line 是块切片内 1-based 且遮罩块随编辑位移，
+        // LangPicker 点击时经 _wysiwygMarks.get(idx).find() 实时解析（与勾选框回写同机制）。
+        t: postOpts.t,
+        stampBase: false,
       });
     },
 

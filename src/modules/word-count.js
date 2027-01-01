@@ -38,6 +38,7 @@ function countPreviewText(previewRoot) {
     if (el.classList && (
       el.classList.contains('katex-mathml') ||
       el.classList.contains('copy-btn') ||
+      el.classList.contains('lang-badge') ||
       el.classList.contains('code-line-num')
     )) return;
     if (tag === 'svg') return;

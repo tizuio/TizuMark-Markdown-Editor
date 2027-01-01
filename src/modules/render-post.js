@@ -87,7 +87,9 @@
       } catch (e) { console.warn('[render-post] Copy btn error:', e); }
     },
 
-    // 代码高亮 + 行号（opts: { hljs, cache, lineNumbers }）
+    // 代码高亮 + 行号（opts: { hljs, cache, lineNumbers, t, sourceLineBase, stampBase }）
+    // issue#140：t（纯本文案）/ sourceLineBase（阅读模式行基址盖章）/ stampBase
+    // （WYSIWYG 遮罩传 false——遮罩块随编辑位移，盖章值过期，点击时经 mark 实时解析）
     processCodeBlocks(container, opts) {
       try {
         if (typeof CodeBlock === 'undefined' || typeof CodeBlock.processCodeBlocks !== 'function') return;
@@ -95,6 +97,9 @@
           hljs: opts && opts.hljs,
           cache: (opts && opts.cache) || new Map(),
           lineNumbers: !!(opts && opts.lineNumbers),
+          t: opts && opts.t,
+          sourceLineBase: opts && opts.sourceLineBase,
+          stampBase: opts && opts.stampBase,
         });
       } catch (e) { console.warn('[render-post] Code block error:', e); }
     },

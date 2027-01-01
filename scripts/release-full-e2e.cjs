@@ -703,6 +703,89 @@ async function main() {
     await sleep(400);
   });
 
+  await runCase('16. issue#140 语言徽章：渲染/写回源码/委托面板/WYSIWYG 遮罩实时定位', async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // 前置：markdown tab + 已知源码（cpp / yaml / 无语言三块）
+    await page.evaluate(() => {
+      const ed = window.editor;
+      if (!ed.activeTab || (ed.activeTab._kind || 'markdown') !== 'markdown') ed.newFile();
+      ed.cm.setValue('```cpp\nint a;\n```\n\n```yaml\nname: x\n```\n\n```\nplain text\n```\n');
+      ed.cm.setCursor({ line: 0, ch: 0 });
+      if (typeof ed.setViewMode === 'function') ed.setViewMode('preview');
+      ed.updatePreview();
+    });
+    await sleep(1200);
+    // 阅读模式：三块徽章 + 显示名 + base 盖章
+    const reading = await page.evaluate(() => {
+      const badges = Array.from(document.querySelectorAll('#preview pre .lang-badge'));
+      return {
+        count: badges.length,
+        texts: badges.map((b) => b.textContent),
+        bases: badges.map((b) => b.closest('pre').dataset.baseLine || null),
+        rawLangs: badges.map((b) => b.dataset.rawLang || ''),
+      };
+    });
+    assert(reading.count === 3, '阅读模式应有 3 个徽章：' + JSON.stringify(reading));
+    assert(JSON.stringify(reading.texts) === JSON.stringify(['C++', 'YAML', '纯文本']), '显示名映射：' + JSON.stringify(reading.texts));
+    assert(JSON.stringify(reading.rawLangs) === JSON.stringify(['cpp', 'yaml', '']), 'rawLang 捕获：' + JSON.stringify(reading.rawLangs));
+    assert(reading.bases.every((b) => b != null), 'base 应盖章（含 0）');
+    // 委托面板：真实 click 徽章 → body 级面板出现 → 点 yaml 项 → 写回源码
+    const panelOpened = await page.evaluate(() => {
+      const badge = document.querySelector('#preview pre .lang-badge');
+      badge.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      const panel = document.querySelector('body > .lang-picker-panel');
+      return panel ? { items: panel.querySelectorAll('.lang-picker-item').length, hasSearch: !!panel.querySelector('.lang-picker-search') } : null;
+    });
+    assert(panelOpened, '点击徽章应弹出 body 级面板');
+    assert(panelOpened.items > 20 && panelOpened.items < 40, '面板应只列常用语言（~30+纯文本）：' + panelOpened.items);
+    assert(!panelOpened.hasSearch, '面板应为纯列表（无搜索框，参考有道云笔记）');
+    await page.evaluate(() => {
+      const item = document.querySelector('.lang-picker-panel .lang-picker-item[data-alias="yaml"]');
+      item.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await sleep(1000); // 防抖重渲染
+    const afterWrite = await page.evaluate(() => ({
+      fence: window.editor.cm.getLine(0),
+      badgeText: (document.querySelector('#preview pre .lang-badge') || {}).textContent || '',
+      codeClass: (document.querySelector('#preview pre code') || {}).className || '',
+    }));
+    assert(afterWrite.fence === '```yaml', '写回应把源码围栏改为 yaml：' + JSON.stringify(afterWrite));
+    assert(afterWrite.badgeText === 'YAML', '重渲染后徽章应显示 YAML');
+    assert(afterWrite.codeClass.includes('language-yaml'), '新高亮语言类应生效');
+    // 复制隔离：code 内文本不含徽章文字
+    const copyText = await page.evaluate(() => {
+      const code = document.querySelector('#preview pre code');
+      const texts = Array.from(code.querySelectorAll('.code-line-text')).map((s) => s.textContent);
+      return texts.length ? texts.join('\n') : (code.textContent || '');
+    });
+    assert(copyText === 'int a;', '复制文本必须纯净（不含徽章/行号）：' + JSON.stringify(copyText));
+    // WYSIWYG：遮罩内徽章存在 + 写回经 _wysiwygMarks 实时定位
+    await page.evaluate(() => { window.editor.setViewMode('wysiwyg'); });
+    await sleep(1500);
+    const wysiwyg = await page.evaluate(() => {
+      const badge = document.querySelector('.wysiwyg-block-mask pre .lang-badge');
+      if (!badge) return null;
+      badge.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      const panel = document.querySelector('body > .lang-picker-panel');
+      if (!panel) return { badge: true, panel: false };
+      const item = panel.querySelector('.lang-picker-item[data-alias="cpp"]');
+      item.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      return { badge: true, panel: true };
+    });
+    assert(wysiwyg && wysiwyg.badge, 'WYSIWYG 遮罩内应有徽章');
+    assert(wysiwyg.panel, '遮罩内点击应弹面板');
+    await sleep(1200);
+    const wysiwygWrite = await page.evaluate(() => ({ fence: window.editor.cm.getLine(4), fence0: window.editor.cm.getLine(0) }));
+    assert(wysiwygWrite.fence === '```cpp' && wysiwygWrite.fence0 === '```yaml', '遮罩写回应经 mark 实时定位改块1围栏、不影响块0：' + JSON.stringify(wysiwygWrite));
+    // 收尾：还原视图与文档状态
+    await page.evaluate(() => {
+      window.editor.cm.setValue('# 真机初始内容\n');
+      window.editor.cm.setCursor({ line: 0, ch: 0 });
+      if (typeof window.editor.setViewMode === 'function') window.editor.setViewMode('edit');
+    });
+    await sleep(400);
+  });
+
   // 收尾恢复界面状态与原生保存对话框：
   //  · 侧边栏收起等 UI 状态会被持久化（tizumark-settings），不恢复的话用户重启会看到「侧边栏消失」；
   //  · 保存对话框桩必须卸载，否则用户之后点分享/导出不会弹原生另存为（2026-12-30 实踩）。

@@ -3357,6 +3357,126 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
   border-color: var(--color-success);
 }
 
+/* 代码块语言徽章（issue#140）：左上角小胶囊——右上角是复制按钮（top:8 right:8），左上角零冲突。
+   真实 button 挂 pre 直下（code 外）：复制/DOCX 导出只取 code 内文本，永不带入徽章文字；
+   user-select:none 不挡划选；无元素级监听，点击走 LangPicker 的 document 级委托。 */
+/* 语言徽章：常显的小胶囊下拉按钮（VSCode 式），底色 + 描边 + 常驻 ▾ 让
+   「可点击切换语法」一眼可辨；hover 主色反馈。 */
+.lang-badge {
+  position: absolute;
+  top: 6px;
+  left: 10px;
+  padding: 2px 9px;
+  background-color: var(--bg-secondary);
+  color: var(--text-tertiary, #999);
+  border: 0.5px solid var(--border-color);
+  border-radius: 999px;
+  font-size: calc(var(--ui-font-size, 13px) * 0.92);
+  line-height: 1.5;
+  font-family: var(--font-code-preview, monospace);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  opacity: 0.9;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  z-index: 5;
+}
+
+.lang-badge::after {
+  content: '▾';
+  margin-left: 4px;
+  font-size: 0.8em;
+  opacity: 0.6;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.lang-badge:hover,
+.lang-badge:focus-visible {
+  opacity: 1;
+  color: var(--accent-color);
+  border-color: var(--accent-color);
+  outline: none;
+}
+
+.lang-badge:hover::after,
+.lang-badge:focus-visible::after {
+  opacity: 1;
+}
+
+.lang-badge:active {
+  transform: translateY(0.5px);
+}
+
+/* 语言选择浮层（LangPicker）：body 级——WYSIWYG 遮罩重建/预览整树替换不会连根拔掉 */
+.lang-picker-panel {
+  position: fixed;
+  z-index: 10000;
+  min-width: 160px;
+  max-width: 240px;
+  background-color: var(--bg-primary);
+  border: 0.5px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: lang-picker-in 0.12s ease;
+}
+
+@keyframes lang-picker-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 有道云笔记式扁平行列表：全宽行、浅 hover、当前项主色标记 */
+.lang-picker-list {
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 5px 0;
+}
+
+.lang-picker-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 16px;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary, inherit);
+  font-size: calc(var(--ui-font-size, 13px) * 0.9);
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.lang-picker-item:hover {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary, inherit);
+}
+
+.lang-picker-item.current {
+  color: var(--accent-color);
+  font-weight: 600;
+}
+
+.lang-picker-item.current::after {
+  content: '✓';
+  font-size: 0.85em;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.lang-picker-item-alias {
+  font-size: calc(var(--ui-font-size, 13px) * 0.76);
+  color: var(--text-tertiary, #999);
+  font-family: var(--font-code-preview, monospace);
+}
+
 /* Mermaid diagram */
 .mermaid-container {
   text-align: center;
