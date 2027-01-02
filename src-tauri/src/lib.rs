@@ -3,6 +3,8 @@ use std::fs;
 use std::io::Write;
 use std::ops::Deref;
 use encoding_rs::GB18030;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use notify::{Watcher, RecursiveMode, RecommendedWatcher, Config as NotifyConfig, Event as NotifyEvent};
 use tauri::{Emitter, Manager, Url};
@@ -864,29 +866,212 @@ async fn search_in_files(
     search_in_files_impl(&dir, &pattern, case_sensitive, use_regex, &extensions)
 }
 
+// ---------- 原子落盘辅助 ----------
+// 直接截断写（fs::write）在磁盘满/断电/崩溃时会留下半截甚至空文件；
+// 改为「同目录临时文件 → write+flush+sync_all → rename 替换」，
+// 目标文件要么是旧内容、要么是新内容，不存在中间态。
+
+// 进程内自增序号：与 pid 共同保证多线程/多窗口并发写同一目标时临时文件名不碰撞
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+// 临时文件守卫：未 disarm 时在 drop 删除临时文件，保证任何失败路径都不残留。
+struct TempGuard {
+    path: Option<PathBuf>,
+}
+
+impl TempGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+    fn disarm(&mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for TempGuard {
+    fn drop(&mut self) {
+        if let Some(p) = self.path.take() {
+            if fs::remove_file(&p).is_err() {
+                // write_temp_synced 会把原文件权限复制到临时文件，原文件只读时临时文件也只读，
+                // Windows 下需先清掉只读属性再重试删除，否则会残留 .tmp。
+                #[cfg(windows)]
+                {
+                    if let Ok(meta) = fs::metadata(&p) {
+                        let mut perms = meta.permissions();
+                        #[allow(clippy::permissions_set_readonly_false)]
+                        perms.set_readonly(false);
+                        let _ = fs::set_permissions(&p, perms);
+                    }
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+    }
+}
+
+// 目标所在目录（相对裸文件名的 parent 为空时取 "."）
+fn parent_dir_of(target: &Path) -> &Path {
+    target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+// 同目录唯一临时路径：`.<文件名>.<pid>.<seq>.tmp`。
+// 必须与目标同目录，rename 才是同卷原子替换（跨卷 rename 会退化为复制+删除）。
+fn temp_sibling_path(target: &Path) -> Result<PathBuf, String> {
+    let name = target
+        .file_name()
+        .ok_or_else(|| format!("Invalid path {}", target.display()))?;
+    let parent = parent_dir_of(target);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_name = format!(
+        ".{}.{}.{}.tmp",
+        name.to_string_lossy(),
+        std::process::id(),
+        seq
+    );
+    Ok(parent.join(tmp_name))
+}
+
+// 创建临时文件并完整落盘（write_all + flush + sync_all 后关闭句柄）。
+// 返回的 TempGuard 负责在失败路径清理临时文件。
+fn write_temp_synced(target: &str, bytes: &[u8]) -> Result<(TempGuard, PathBuf), String> {
+    let tmp = temp_sibling_path(Path::new(target))?;
+    let guard = TempGuard::new(tmp.clone());
+    let mut file = fs::File::create(&tmp).map_err(|e| format!("创建临时文件失败: {e}"))?;
+    file.write_all(bytes).map_err(|e| format!("写入临时文件失败: {e}"))?;
+    file.flush().map_err(|e| format!("刷盘失败: {e}"))?;
+    file.sync_all().map_err(|e| format!("刷盘失败: {e}"))?;
+    drop(file);
+    // 尽力沿用原文件权限（只读/可执行位）；目标尚不存在时保持默认权限
+    if let Ok(meta) = fs::metadata(target) {
+        let _ = fs::set_permissions(&tmp, meta.permissions());
+    }
+    Ok((guard, tmp))
+}
+
+// 用 rename 原子替换目标。Windows 上目标被其他程序打开（杀软/索引器/另一编辑器）时
+// rename 会短暂失败，重试几次等占用释放；最终失败则明确报错，绝不回退到原地截断写。
+fn replace_via_rename(tmp: &Path, target: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let mut last_err = None;
+        for attempt in 0..6 {
+            match fs::rename(tmp, target) {
+                Ok(()) => return Ok(()),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::AlreadyExists
+                    ) =>
+                {
+                    last_err = Some(e);
+                    if attempt < 5 {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                }
+                Err(e) => return Err(format!("替换目标文件失败: {e}")),
+            }
+        }
+        Err(format!(
+            "替换目标文件失败: {}",
+            last_err.map(|e| e.to_string()).unwrap_or_default()
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(tmp, target).map_err(|e| format!("替换目标文件失败: {e}"))
+    }
+}
+
+// rename/硬链接成功后尽力 fsync 父目录，让目录项变更本身持久化。
+// 缺这步断电可能丢 rename（回退到旧内容），但不会出现半截文件；失败不影响本次保存结果。
+// Windows 下 std 无法对目录句柄 sync，靠 NTFS 元数据日志兜底，故仅 Unix 实现。
+#[cfg(unix)]
+fn sync_parent_dir(target: &Path) {
+    if let Ok(dir) = fs::File::open(parent_dir_of(target)) {
+        let _ = dir.sync_all();
+    }
+}
+#[cfg(not(unix))]
+fn sync_parent_dir(_target: &Path) {}
+
+// 覆盖写原子化：临时文件落盘 → rename 替换。
+// rename 失败时 guard 仍持有临时路径，drop 时自动删除，原文件未动。
+fn atomic_write(target: &str, bytes: &[u8]) -> Result<(), String> {
+    // 只读目标在替换前统一拒绝：Windows 上 rename 本身会被只读目标挡住，但 Unix 的
+    // rename 只看目录权限、不查目标只读位——不拦会把「只读文件保存失败」旧行为
+    // 反转成静默覆盖。检查与 rename 之间被外部改成只读的极端窗口不追（尽力语义）。
+    if let Ok(meta) = fs::metadata(target) {
+        if meta.permissions().readonly() {
+            return Err(format!("目标文件为只读，无法保存: {target}"));
+        }
+    }
+    let (mut guard, tmp) = write_temp_synced(target, bytes)?;
+    replace_via_rename(&tmp, target)?;
+    // rename 成功后临时名已不存在，解除守卫避免误删
+    guard.disarm();
+    sync_parent_dir(Path::new(target));
+    Ok(())
+}
+
+// 无覆盖原子发布（create_new 语义）：目标已存在必须失败（ALREADY_EXISTS 前缀）。
+// 优先 hard_link（链接失败即原子失败，目标自始至终是完整内容）；
+// 文件系统不支持硬链接（FAT/exFAT/网络盘）时回退：create_new 占位 + rename 原子替换。
+fn atomic_write_new(target: &str, bytes: &[u8]) -> Result<(), String> {
+    let (mut guard, tmp) = write_temp_synced(target, bytes)?;
+    match fs::hard_link(&tmp, target) {
+        Ok(()) => {
+            // 不手动删临时名也不 disarm：tmp 与 target 是同一 inode 的两个名字，
+            // 由 TempGuard::drop 删除临时名（含 Windows 只读重试）比手动 remove 更稳
+            sync_parent_dir(Path::new(target));
+            return Ok(());
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(format!("ALREADY_EXISTS: {}", target));
+        }
+        Err(_) => {
+            // 不支持硬链接 → 走占位+rename 回退
+        }
+    }
+    // 回退：create_new 占位保证不覆盖已有文件；占位成功后 rename 替换为完整内容。
+    // 已知理论窗口：占位创建与 rename 之间进程崩溃会留下 0 字节目标（create_new 语义下
+    // 这是全新文件，不涉及覆盖用户数据）；rename 失败清理占位时若另一进程已向占位写入
+    // （极端竞态），删除会连带其内容——占位寿命极短且目标本应为空，影响可忽略。
+    match fs::OpenOptions::new().write(true).create_new(true).open(target) {
+        Ok(placeholder) => drop(placeholder),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(format!("ALREADY_EXISTS: {}", target));
+        }
+        Err(e) => return Err(format!("创建目标文件失败: {e}")),
+    }
+    if let Err(e) = replace_via_rename(&tmp, target) {
+        // rename 失败：删掉占位空文件，避免留下 0 字节目标；guard 会清理临时文件
+        let _ = fs::remove_file(target);
+        return Err(e);
+    }
+    guard.disarm();
+    sync_parent_dir(Path::new(target));
+    Ok(())
+}
+
 #[tauri::command]
 fn write_file(path: String, content: String, create_new: Option<bool>) -> Result<(), String> {
     let _ = safe_write_target(&path)?;
     if create_new.unwrap_or(false) {
         // 新建语义：目标已存在时原子失败，绝不覆盖用户数据。
         // ALREADY_EXISTS 前缀供前端识别并自动追加序号重试；其他 IO 错误原样透传。
-        let opened = fs::OpenOptions::new().write(true).create_new(true).open(&path);
-        match opened {
-            Ok(mut file) => file.write_all(content.as_bytes()).map_err(|e| e.to_string()),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                Err(format!("ALREADY_EXISTS: {}", path))
-            }
-            Err(e) => Err(e.to_string()),
-        }
+        atomic_write_new(&path, content.as_bytes())
     } else {
-        fs::write(&path, &content).map_err(|e| e.to_string())
+        atomic_write(&path, content.as_bytes())
     }
 }
 
 #[tauri::command]
 fn write_binary_file(path: String, contents: Vec<u8>) -> Result<(), String> {
     let _ = safe_write_target(&path)?;
-    fs::write(&path, &contents).map_err(|e| e.to_string())
+    atomic_write(&path, &contents)
 }
 
 #[tauri::command]
@@ -1081,7 +1266,9 @@ fn save_image_to_assets(bytes: Vec<u8>, ext: String, assets_dir: String) -> Resu
 
     std::fs::create_dir_all(&assets_dir).map_err(|e| e.to_string())?;
     if !dest.exists() {
-        std::fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
+        // 资产按 md5 内容寻址，重复写同名字节相同，原子覆盖无副作用；
+        // 原子化可防崩溃留下半截图片后被 `!dest.exists()` 永久跳过自愈
+        atomic_write(dest.to_string_lossy().as_ref(), &bytes)?;
     }
 
     let (width, height) = match imagesize::blob_size(&bytes) {
@@ -1896,7 +2083,8 @@ async fn print_to_pdf(
         // outline_only（第一遍）：只解析大纲**不落盘**（前端拿页码填目录占位后发起第二遍
         // 正式落盘）；普通打印：字节直接写目标文件，语义与原生路径一致（返回即已落盘）。
         if !outline_only {
-            std::fs::write(&options.path, &bytes)
+            // 原子落盘：PDF 落盘是导出链持久化终点，防崩溃留下半截文件
+            atomic_write(&options.path, &bytes)
                 .map_err(|e| format!("写入 PDF 失败（{}）: {e}", options.path))?;
         }
         return Ok(PdfPrintOutcome {
@@ -2940,6 +3128,157 @@ fn test_build_cdp_print_params_outline_disabled() {
         // Destroyed 清理后恢复放行（label 复用不误判）
         state.0.lock().unwrap().remove("main");
         assert!(!close_taken_over(Some(&state), "main"), "销毁清理后应恢复放行");
+    }
+
+    // ---------- 原子落盘（tmp + fsync + rename）----------
+
+    #[test]
+    fn test_write_file_uses_atomic_replace() {
+        let dir = std::env::temp_dir().join("tizumark_cmd_atomic_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let text = dir.join("a.md");
+        write_file(text.to_str().unwrap().to_string(), "one".into(), None).unwrap();
+        write_file(text.to_str().unwrap().to_string(), "two".into(), None).unwrap();
+        let bin = dir.join("b.bin");
+        write_binary_file(bin.to_str().unwrap().to_string(), vec![1, 2, 3]).unwrap();
+        assert_eq!(fs::read_to_string(&text).unwrap(), "two");
+        assert_eq!(fs::read(&bin).unwrap(), vec![1, 2, 3]);
+        let mut entries: Vec<String> = fs::read_dir(&dir).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        entries.sort();
+        assert_eq!(entries, vec!["a.md".to_string(), "b.bin".to_string()], "命令写入不得残留临时文件");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_atomic_write_overwrites_and_leaves_no_tmp() {
+        let dir = std::env::temp_dir().join("tizumark_atomic_overwrite_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("note.md");
+        let t = target.to_str().unwrap().to_string();
+        atomic_write(&t, "旧内容".as_bytes()).expect("首次写应成功");
+        atomic_write(&t, "新内容".as_bytes()).expect("覆盖写应成功");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "新内容");
+        let entries: Vec<String> = fs::read_dir(&dir).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(entries, vec!["note.md".to_string()], "覆盖写后不得残留临时文件");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_atomic_write_readonly_target_rejected() {
+        // 只读目标跨平台统一拒绝（Unix rename 不查目标只读位，靠 atomic_write 前置检查拦）：
+        // 原内容必须完好、无 tmp 残留，绝不静默覆盖
+        let dir = std::env::temp_dir().join("tizumark_atomic_fail_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("note.md");
+        fs::write(&target, b"original").unwrap();
+        let mut perms = fs::metadata(&target).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&target, perms).unwrap();
+        let res = atomic_write(target.to_str().unwrap(), b"new-content");
+        assert!(res.is_err(), "目标只读时原子替换应失败");
+        let mut perms = fs::metadata(&target).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        fs::set_permissions(&target, perms).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"original", "失败后原内容必须完好");
+        let entries: Vec<String> = fs::read_dir(&dir).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(entries, vec!["note.md".to_string()], "失败后不得残留临时文件");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_atomic_write_replace_failure_cleans_tmp() {
+        // 目标是目录使 rename 必失败 → 临时文件必须被 TempGuard 清掉、目录原样保留。
+        // 锁定「replace 失败清理」路径（只读目标被前置检查拦截后，该路径需要独立覆盖）
+        let dir = std::env::temp_dir().join("tizumark_atomic_replfail_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("note.md");
+        fs::create_dir(&target).unwrap();
+        let res = atomic_write(target.to_str().unwrap(), b"new-content");
+        assert!(res.is_err(), "目标为目录时 rename 替换应失败");
+        assert!(target.is_dir(), "目标目录必须原样保留");
+        let entries: Vec<String> = fs::read_dir(&dir).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(entries, vec!["note.md".to_string()], "replace 失败后不得残留临时文件");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_atomic_write_readonly_dir_preserves_original() {
+        // Unix：目录不可写使临时文件创建失败 → 原内容必须完好、无 tmp 残留
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join("tizumark_atomic_faildir_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("note.md");
+        fs::write(&target, b"original").unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let res = atomic_write(target.to_str().unwrap(), b"new-content");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(res.is_err(), "目录只读时原子写应失败");
+        assert_eq!(fs::read(&target).unwrap(), b"original", "失败后原内容必须完好");
+        let entries: Vec<String> = fs::read_dir(&dir).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(entries, vec!["note.md".to_string()], "失败后不得残留临时文件");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_atomic_write_concurrent_writes_are_complete() {
+        let dir = std::env::temp_dir().join("tizumark_atomic_concurrent_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("note.md");
+        let t = target.to_str().unwrap().to_string();
+        let payloads: Vec<Vec<u8>> = (0..8u8).map(|i| vec![b'a' + i; 64 * 1024]).collect();
+        let handles: Vec<_> = payloads.iter().cloned().map(|p| {
+            let t = t.clone();
+            std::thread::spawn(move || {
+                for _ in 0..20 { atomic_write(&t, &p).expect("并发原子写应成功"); }
+            })
+        }).collect();
+        for h in handles { h.join().unwrap(); }
+        let final_bytes = fs::read(&target).unwrap();
+        assert!(payloads.iter().any(|p| *p == final_bytes),
+            "最终文件必须是某一次写入的完整内容，不能交错或半截");
+        let entries: Vec<String> = fs::read_dir(&dir).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(entries, vec!["note.md".to_string()], "并发写后不得残留临时文件");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_atomic_write_new_leaves_no_tmp_and_refuses_overwrite() {
+        let dir = std::env::temp_dir().join("tizumark_atomic_new_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("fresh.md");
+        let t = target.to_str().unwrap().to_string();
+        atomic_write_new(&t, b"first").expect("新建应成功");
+        assert_eq!(fs::read(&target).unwrap(), b"first");
+        // 目标设为只读：拒绝路径会复制出只读 tmp，TempGuard 必须能清掉它（覆盖 Windows 只读重试）
+        let mut perms = fs::metadata(&target).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&target, perms).unwrap();
+        let err = atomic_write_new(&t, b"second").expect_err("目标已存在必须失败");
+        assert!(err.starts_with("ALREADY_EXISTS:"), "错误须带 ALREADY_EXISTS: 前缀");
+        assert_eq!(fs::read(&target).unwrap(), b"first", "已存在内容不得被覆盖");
+        let mut perms = fs::metadata(&target).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        fs::set_permissions(&target, perms).unwrap();
+        let entries: Vec<String> = fs::read_dir(&dir).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(entries, vec!["fresh.md".to_string()], "不得残留临时文件");
+        let _ = fs::remove_dir_all(&dir);
     }
 
 #[cfg(test)]
