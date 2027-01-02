@@ -582,11 +582,22 @@
   
         if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return true;
   
+        // 主键优先按物理键位 e.code 归一化，俄语等非拉丁布局下仍记录为 Ctrl+S 等标准键名，
+        // 且与 _dispatchGlobalShortcut 的匹配规则保持一致；无 e.code 时回落 e.key。
+        let mainKey;
+        if (e.code && /^Key[A-Za-z]$/.test(e.code)) mainKey = e.code.slice(3).toUpperCase();
+        else if (e.code && /^Digit[0-9]$/.test(e.code)) mainKey = e.code.slice(5);
+        else if (e.code === 'BracketLeft') mainKey = '[';
+        else if (e.code === 'BracketRight') mainKey = ']';
+        else if (e.code === 'Backquote') mainKey = '`';
+        else if (e.code === 'Backslash') mainKey = '\\';
+        else mainKey = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+
         const parts = [];
         if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
         if (e.shiftKey) parts.push('Shift');
         if (e.altKey) parts.push('Alt');
-        parts.push(e.key.length === 1 ? e.key.toUpperCase() : e.key);
+        parts.push(mainKey);
   
         const keyStr = parts.join('+');
         const dup = this.findDuplicateShortcut(keyStr, this.recordingAction);
@@ -988,10 +999,27 @@
     _dispatchGlobalShortcut(e) {
       const ctrl = e.ctrlKey || e.metaKey;
 
+      // 主键优先用 e.code（物理键位）推导，规避键盘布局（俄语等非拉丁布局下 e.key 为
+      // 西里尔字母）与 Shift 符号变化，保证 keyStr 与 globalShortcutLookup 中的
+      // 'Ctrl+Shift+F'、'Ctrl+Shift+`' 等稳定匹配；e.code 缺失时回落 e.key。
+      let baseKey;
+      if (e.code && /^Key[A-Za-z]$/.test(e.code)) baseKey = e.code.slice(3).toUpperCase();
+      else if (e.code && /^Digit[0-9]$/.test(e.code)) baseKey = e.code.slice(5);
+      // 源码折叠的 Ctrl+Shift+[ / ]：按 Shift 时 e.key 会变成 '{' / '}'，
+      // 用物理键位还原成 '[' / ']'，才能与 getDefaultShortcuts 登记的键串匹配。
+      else if (e.code === 'BracketLeft') baseKey = '[';
+      else if (e.code === 'BracketRight') baseKey = ']';
+      else if (e.code === 'Backquote') baseKey = '`';
+      else if (e.code === 'Backslash') baseKey = '\\';
+      else baseKey = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+
       // 文档导航键（Home/End/←/→）+ 浏览器编辑键（a/c/v/x/z/y）：仅 Ctrl/Meta 组合
       // 时处理，行为与重构前一致；裸按键或 Alt 组合不在此拦截（避免误吞打字/系统组合）。
       if (ctrl) {
         const key = e.key.toLowerCase();
+        // 编辑键白名单同样用物理键位判断，俄语布局下 Ctrl+C/V/X/A/Z/Y 不得被拦截，
+        // 否则浏览器原生复制/粘贴/撤销全部失效。非单字符主键仍回落 e.key。
+        const editKey = baseKey.length === 1 ? baseKey.toLowerCase() : key;
 
         // 文档导航键（Home/End）：与 a/c/v/x 同逻辑，放行给 CodeMirror 处理。
         // 事件自然到达 CM，由 extraKeys 注册的 handler 接管（Ctrl+End 落末行末列、
@@ -1006,9 +1034,9 @@
         }
 
         // Essential browser editing shortcuts — always let through
-        if (['a', 'c', 'v', 'x', 'z', 'y'].includes(key)) {
+        if (['a', 'c', 'v', 'x', 'z', 'y'].includes(editKey)) {
           if (!e.shiftKey) return;
-          if (key === 'z') return; // Ctrl+Shift+Z for redo
+          if (editKey === 'z') return; // Ctrl+Shift+Z for redo
           e.preventDefault(); // Block Ctrl+Shift+C (DevTools) etc.
           return;
         }
@@ -1022,17 +1050,6 @@
       // OS 级全局热键唤回，见 lib.rs set_close_to_tray_shortcut / toggle_main_window）。
       // 纯字母 / Shift 裸按键仍不参与（避免打字误触发）。
       if (ctrl || e.altKey) {
-        // 主键用 e.code（物理键位）推导，规避某些浏览器/环境下 Ctrl+Shift+字母的
-        // e.key 取值异常（如被当成其它字符），保证 keyStr 与 globalShortcutLookup
-        // 中存储的 'Ctrl+Shift+F' 等稳定匹配。
-        let baseKey;
-        if (e.code && /^Key[A-Za-z]$/.test(e.code)) baseKey = e.code.slice(3).toUpperCase();
-        else if (e.code && /^Digit[0-9]$/.test(e.code)) baseKey = e.code.slice(5);
-        // 源码折叠的 Ctrl+Shift+[ / ]：按 Shift 时 e.key 会变成 '{' / '}'，
-        // 用物理键位还原成 '[' / ']'，才能与 getDefaultShortcuts 登记的键串匹配。
-        else if (e.code === 'BracketLeft') baseKey = '[';
-        else if (e.code === 'BracketRight') baseKey = ']';
-        else baseKey = e.key.length === 1 ? e.key.toUpperCase() : e.key;
         const gParts = [];
         if (e.ctrlKey || e.metaKey) gParts.push('Ctrl');
         if (e.shiftKey) gParts.push('Shift');
