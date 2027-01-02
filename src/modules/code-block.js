@@ -44,18 +44,16 @@ function getRawAlias(block) {
   return m ? m[1] : '';
 }
 
-// 显示名三级回退：hljs 标准名（getLanguage 别名注册表含 sh/yml 等散别名）→
-// 小型补丁表（text/plain 等非 hljs 语言的展示名）→ 原样 alias。
+// 显式纯文本和空围栏共用译名，避免 hljs 的英文名称覆盖界面语言。
 function langDisplayName(hljs, alias, t) {
-  if (!alias) return (typeof t === 'function' && t('codeLangPlain')) || 'Text';
+  if (!alias || /^(text|plain|plaintext|txt)$/i.test(alias)) {
+    return (typeof t === 'function' && t('codeLangPlain')) || 'Text';
+  }
   try {
     const L = hljs.getLanguage(alias);
     if (L && L.name) return L.name;
-  } catch (_) { /* hljs 异常走补丁表 */ }
-  const PATCH = {
-    text: 'Text', plain: 'Text', plaintext: 'Text', txt: 'Text',
-  };
-  return PATCH[alias.toLowerCase()] || alias;
+  } catch (_) { /* 未加载 hljs 时保留原别名 */ }
+  return alias;
 }
 
 function detectLanguage(hljs, block) {
