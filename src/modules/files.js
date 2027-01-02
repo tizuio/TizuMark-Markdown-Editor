@@ -2311,10 +2311,14 @@
       const inInput = e.target.closest('input, textarea, select');
       if (inInput) return false;
       const ctrl = e.ctrlKey || e.metaKey;
+      // 字母键按物理键位 e.code 归一化，俄语等非拉丁键盘布局下 Ctrl+C/X/V/N 仍生效。
+      const physicalKey = (e.code && /^Key[A-Z]$/.test(e.code))
+        ? e.code.slice(3).toLowerCase()
+        : e.key.toLowerCase();
       if (e.key === 'F2') { e.preventDefault(); this.fileTreeRename(); return true; }
       if (e.key === 'Delete') { e.preventDefault(); this.fileTreeDelete(); return true; }
       if (ctrl && !e.shiftKey && !e.altKey) {
-        const k = e.key.toLowerCase();
+        const k = physicalKey;
         // 检查编辑器或预览区是否有文本选区——有选区时交给浏览器原生 copy/cut，
         // 不走文件树操作。预览区是 HTML 内容，window.getSelection() 检测其选区。
         const hasTextSelection = (this.cm && this.cm.somethingSelected())
@@ -2336,12 +2340,12 @@
           return true;
         }
       }
-      if (ctrl && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
+      if (ctrl && e.altKey && !e.shiftKey && physicalKey === 'n') {
         e.preventDefault();
         if (this._fileTreeTargetDir()) this.fileTreeNewFile();
         return true;
       }
-      if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+      if (ctrl && e.shiftKey && !e.altKey && physicalKey === 'n') {
         e.preventDefault();
         if (this._fileTreeTargetDir()) this.fileTreeNewFolder();
         return true;
