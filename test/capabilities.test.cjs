@@ -38,7 +38,10 @@ test('capabilities: 前端与构建产物零引用 plugin:fs', () => {
       haystacks.push([f, fs.readFileSync(f, 'utf8')]);
     }
   }
-  const needle = /plugin:fs|@tauri-apps\/plugin-fs|readTextFile|writeTextFile/;
+  // 只认真正的 fs 插件引用：插件导入必带 @tauri-apps/plugin-fs，IPC 必带 plugin:fs。
+  // 不能把裸标识符 readTextFile/writeTextFile 当特征——依赖注入的同名函数会误伤
+  // （share-zip.js 注入 readTextFile，实际走自定义 read_file 命令，见 app.js）。
+  const needle = /plugin:fs|@tauri-apps\/plugin-fs/;
   const hits = haystacks
     .filter(([, content]) => needle.test(content))
     .map(([f]) => path.relative(ROOT, f));
