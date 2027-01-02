@@ -433,5 +433,38 @@ const { runE2E, assert, finish } = require('../../scripts/e2e-playwright.cjs');
     assert(st.meta && st.meta.mtime === 1, '新路径的 fileMeta 应正常生效');
   });
 
+  await runE2E('#140 语言徽章和选择器使用同一译名，不遮挡首行或混入复制结果', async (page) => {
+    await page.locator('#loading-overlay').waitFor({ state: 'hidden', timeout: 10000 });
+    const source = 'const x = 1;\n  console.log(x);';
+    await page.evaluate(async code => {
+      const ed = window.editor;
+      ed.setViewMode('edit');
+      ed.settings.language = 'zh';
+      ed.cm.setValue(['cpp', 'yaml', 'json', 'text', ''].map(lang =>
+        '```' + lang + '\n' + (lang ? code : 'single line') + '\n```').join('\n\n'));
+      await ed.updatePreview();
+      document.documentElement.style.setProperty('--ui-font-size', '18px');
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true, value: { writeText: async text => { window.__copied = text; } },
+      });
+    }, source);
+    const badges = page.locator('#preview pre > .lang-badge');
+    await badges.nth(4).waitFor({ state: 'visible' });
+    const labels = await badges.evaluateAll(nodes => nodes.map(badge => {
+      const code = badge.parentElement.querySelector('.code-scroll');
+      return { text: badge.textContent, clear: badge.getBoundingClientRect().bottom <= code.getBoundingClientRect().top };
+    }));
+    ['C++', 'YAML', 'JSON', '纯文本', '纯文本'].forEach((label, i) => {
+      assert(labels[i].text === label && labels[i].clear, '语言徽章或首行间距错误：' + label);
+    });
+    await badges.nth(3).click();
+    const panel = page.locator('.lang-picker-panel');
+    assert(await panel.getAttribute('aria-label') === '纯文本', '选择器应沿用徽章的译名');
+    assert(await panel.locator('.current .lang-picker-item-name').textContent() === '纯文本', '当前项译名不一致');
+    await page.keyboard.press('Escape');
+    await page.locator('#preview .copy-btn').nth(3).click();
+    assert(await page.evaluate(() => window.__copied) === source, '复制结果应只包含原代码');
+  });
+
   await finish();
 })();

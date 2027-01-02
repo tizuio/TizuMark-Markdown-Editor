@@ -239,19 +239,11 @@
     return out;
   }
 
-  function displayName(hljs, alias) {
-    if (!alias) return t('codeLangPlain') || 'Text';
-    try { const L = hljs.getLanguage(alias); if (L && L.name) return L.name; } catch (_) { }
-    return alias;
-  }
-
   function buildPanel(badge) {
     const doc = document;
-    const hljs = window.hljs || {};
-    const current = (badge.dataset.rawLang || '').trim();
-    const pre = badge.closest('pre');
-    const rawLang = current;
-    const curDisp = displayName(hljs, current);
+    const rawLang = (badge.dataset.rawLang || '').trim();
+    // 沿用徽章的展示名，写回时仍用围栏中的原始别名。
+    const curDisp = badge.textContent || rawLang || t('codeLangPlain') || 'Text';
 
     panel = doc.createElement('div');
     panel.className = 'lang-picker-panel';
@@ -286,7 +278,7 @@
 
     addItem('', t('codeLangPlain') || 'Text');
     // 当前语言不在常用清单里（生僻 alias）：插到清单首位，保证面板里能看到/选中当前项
-    if (rawLang && !COMMON_LANGS.includes(rawLang)) addItem(rawLang, displayName(hljs, rawLang));
+    if (rawLang && !COMMON_LANGS.includes(rawLang)) addItem(rawLang, curDisp);
     langList().forEach((l) => addItem(l.alias, l.name));
 
     panel.appendChild(list);

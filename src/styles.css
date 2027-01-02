@@ -3364,15 +3364,22 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
    「可点击切换语法」一眼可辨；hover 主色反馈。 */
 .lang-badge {
   position: absolute;
-  top: 6px;
+  /* 保留 pre 和 code 原有的 16 + 12px 内边距，18px 界面字号也不压首行。 */
+  top: 3px;
   left: 10px;
-  padding: 2px 9px;
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 9px;
+  max-width: calc(100% - 110px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background-color: var(--bg-secondary);
   color: var(--text-tertiary, #999);
   border: 0.5px solid var(--border-color);
   border-radius: 999px;
   font-size: calc(var(--ui-font-size, 13px) * 0.92);
-  line-height: 1.5;
+  line-height: 20px;
   font-family: var(--font-code-preview, monospace);
   letter-spacing: 0.02em;
   cursor: pointer;

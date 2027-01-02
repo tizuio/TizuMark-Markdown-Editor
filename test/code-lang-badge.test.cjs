@@ -50,6 +50,16 @@ test('四语言徽章显示名：cpp→C++、yaml→YAML、json→JSON、无语�
   assert.deepStrictEqual(badges.map(b => b.textContent), ['C++', 'YAML', 'JSON', '纯文本']);
 });
 
+test('显式纯文本别名和空围栏使用同一条翻译，优先于高亮库的英文名', () => {
+  const hljs = { getLanguage: () => ({ name: 'Plain text' }) };
+  for (const alias of ['', 'text', 'plain', 'plaintext', 'txt', 'TEXT']) {
+    const t = key => key === 'codeLangPlain' ? 'Texto plano' : '';
+    assert.strictEqual(CodeBlock.langDisplayName(hljs, alias, t), 'Texto plano', alias);
+    assert.strictEqual(CodeBlock.langDisplayName({}, alias), 'Text', alias);
+  }
+  assert.strictEqual(CodeBlock.langDisplayName({}, 'my-text'), 'my-text');
+});
+
 test('徽章挂 pre 直下、code 外——复制文本（.code-line-text）不含徽章文字', () => {
   const { preview } = createPreviewDom();
   const hljs = loadHljs(preview.ownerDocument.defaultView);
