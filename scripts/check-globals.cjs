@@ -21,6 +21,7 @@ const MODULES_DIR = path.join(ROOT, 'src', 'modules');
 
 // 既定命名空间白名单（每模块恰好一个）。新增模块须同步更新本集合。
 const KNOWN_GLOBALS = new Set([
+  'LangPicker',
   'CodeBlock',
   'Dialogs',
   'Outline',

@@ -1387,7 +1387,7 @@
         const treeEl = document.getElementById('folder-tree');
         if (treeEl) treeEl.classList.remove('tree-drop-root');
         // 编辑器插入高亮一并清理（_treeDragEnd 取消路径也走这里）
-        document.querySelectorAll('.editor-container.tree-drop-insert').forEach((c) => {
+        document.querySelectorAll('.editor-pane.tree-drop-insert').forEach((c) => {
           c.classList.remove('tree-drop-insert');
         });
         this._treeDropEl = null;
@@ -1414,7 +1414,7 @@
           : (tab.kind || 'markdown');
         if (kind !== 'markdown') return null;
         const el = document.elementFromPoint ? document.elementFromPoint(x, y) : null;
-        return (el && el.closest && el.closest('.editor-container')) ? { type: 'editor' } : null;
+        return (el && el.closest && el.closest('.editor-pane')) ? { type: 'editor' } : null;
       },
       // 纯函数：目标路径相对基准文档路径（基准是文件，取其所在目录）。大小写不敏感
       // （_pathKey），显示段保留原样大小写；无公共前缀（跨盘/盘外）回退目标绝对路径。
@@ -1475,6 +1475,50 @@
         this.setStatus(this.t('treeDropInserted', { name: this.baseName(entry.path) }));
         return true;
       },
+      // ---------- OS 资源管理器拖入编辑器插入（2027-01-01 用户需求）----------
+      // 资源管理器拖 md/图片进软件：编辑器落点 = 插入引用（与树拖入同一条
+      // _treeDropSnippet 管线，路径口径一致：工作区内相对、无公共前缀回退绝对）；
+      // 其余位置维持「打开文件」语义（misc-ui.js initDragDrop 的 drag-drop 分发）。
+      // 与树拖入的差异：来源是 OS 原生拖放（Tauri drag-over/drop 带 position），
+      // 文件不在树内、无移动语义——目录/明文等不适用类型逐个过滤，全不适用则
+      // 整体回落打开语义。
+      _osDragEditorInsert(paths, x, y) {
+        if (!Array.isArray(paths) || paths.length === 0) return null;
+        if (this.viewMode !== 'edit' && this.viewMode !== 'wysiwyg') return null;
+        const tab = this.activeTab;
+        if (!tab) return null;
+        const kind = (tab.filePath && window.FileTypes && window.FileTypes.classifyFile)
+          ? window.FileTypes.classifyFile(tab.filePath)
+          : (tab.kind || 'markdown');
+        if (kind !== 'markdown') return null;
+        const snippets = [];
+        for (const p of paths) {
+          const s = this._treeDropSnippet({ path: String(p), is_dir: false });
+          if (s) snippets.push(s);
+        }
+        if (snippets.length === 0) return null;
+        const el = document.elementFromPoint ? document.elementFromPoint(x, y) : null;
+        if (!(el && el.closest && el.closest('.editor-pane'))) return null;
+        return { snippets };
+      },
+      // 落点插入（多文件按顺序合并为一段；源码模式按指针坐标精确落点，
+      // 实时预览用当前光标——与 _insertTreeFileAtEditor 同口径）。返回是否已插入。
+      _insertOsDragAtEditor(paths, x, y) {
+        const target = this._osDragEditorInsert(paths, x, y);
+        if (!target || !this.cm) return false;
+        const text = target.snippets.join(' ');
+        let pos = null;
+        if (this.viewMode === 'edit') {
+          try {
+            pos = this.cm.coordsChar({ left: x, top: y }, 'window');
+            if (!pos || pos.line < 0 || pos.line >= this.cm.lineCount()) pos = null;
+          } catch (_) { pos = null; }
+        }
+        this.cm.replaceRange(text, pos || this.cm.getCursor(), null, '+treeDropInsert');
+        this.cm.focus();
+        this.setStatus(this.t('treeDropInserted', { name: this.baseName(paths[0]) }));
+        return true;
+      },
       // 行 mousedown（仅左键）：记录起点与来源，等 mousemove 越过 5px 阈值才激活——
       // 未越阈视为普通点击（打开文件/展开折叠目录），不干扰 click 处理器。
       _treeDragDown(e, entry, node, row) {
@@ -1530,8 +1574,8 @@
         // Tauri 环境原生 DnD 光标被接管，须自驱：move=移动合法落点、copy=编辑器插入落点、not-allowed=非法
         document.body.style.cursor = valid ? (edTarget ? 'copy' : 'move') : 'not-allowed';
         // 编辑器插入高亮与树内落点高亮互斥
-        const edEl = edTarget ? document.querySelector('.editor-container') : null;
-        document.querySelectorAll('.editor-container.tree-drop-insert').forEach((c) => {
+        const edEl = edTarget ? document.querySelector('.editor-pane') : null;
+        document.querySelectorAll('.editor-pane.tree-drop-insert').forEach((c) => {
           if (c !== edEl) c.classList.remove('tree-drop-insert');
         });
         if (edEl) {

@@ -261,6 +261,11 @@
           hljs: (typeof window !== 'undefined' ? window.hljs : undefined),
           cache: this.app._hljsCache,
           lineNumbers: this.app.preview.classList.contains('code-line-numbers'),
+          // issue#140 语言徽章：i18n「纯文本」文案 + 源码行基址盖章。
+          // 大文档虚拟窗口下 data-source-line 是切片相对行号，base 必须随渲染换代；
+          // WYSIWYG 遮罩路径不盖章（见 wysiwyg.js _postProcessWysiwygNode）。
+          t: postOpts.t,
+          sourceLineBase: Number(this.app._previewSliceOffset) || 0,
         });
 
         // 代码块按需滚动：RenderPost 共享 stage（条件唯一来源，与所见即所得同一函数）。

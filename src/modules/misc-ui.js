@@ -656,34 +656,74 @@
       initDragDrop() {
         const app = document.getElementById('app');
         const dragOverlay = document.getElementById('drag-overlay');
-  
+
         if (TauriApi.isAvailable()) {
+          // OS 资源管理器拖入（2027-01-01）：编辑器落点 = 插入引用语义（图片 ![alt](路径) /
+          // md [名](路径)，与树拖入同一条 _osDragEditorInsert/_insertOsDragAtEditor 管线），
+          // 其余位置维持「打开文件/进工作区」语义。Tauri drag 事件 position 为物理像素，
+          // 转 WebView 逻辑坐标需除以 devicePixelRatio 后才能进 elementFromPoint/coordsChar。
+          this._osDragLogicalPos = function (position) {
+            if (!position || typeof position.x !== 'number' || typeof position.y !== 'number') return null;
+            const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+            return { x: position.x / dpr, y: position.y / dpr };
+          };
+          this._osDragResetUi = function (appEl, overlay) {
+            appEl.classList.remove('drag-over');
+            if (overlay) overlay.classList.add('hidden');
+            document.body.style.cursor = '';
+            document.querySelectorAll('.editor-pane.tree-drop-insert').forEach((c) => {
+              c.classList.remove('tree-drop-insert');
+            });
+          };
+          this._osDragUpdateUi = function (payload, appEl, overlay) {
+            const paths = (payload && payload.paths) || [];
+            const pos = this._osDragLogicalPos(payload && payload.position);
+            const canInsert = !!(pos && paths.length && this._osDragEditorInsert(paths, pos.x, pos.y));
+            if (canInsert) {
+              // 插入落点：隐藏全局「打开」遮罩，编辑器容器高亮 + copy 光标
+              appEl.classList.remove('drag-over');
+              if (overlay) overlay.classList.add('hidden');
+              document.body.style.cursor = 'copy';
+              document.querySelectorAll('.editor-pane.tree-drop-insert').forEach((c) => {
+                if (c !== document.querySelector('.editor-pane')) c.classList.remove('tree-drop-insert');
+              });
+              const edEl = document.querySelector('.editor-pane');
+              if (edEl) edEl.classList.add('tree-drop-insert');
+            } else {
+              this._osDragResetUi(appEl, overlay);
+              if (paths.length > 0) {
+                appEl.classList.add('drag-over');
+                if (overlay) overlay.classList.remove('hidden');
+              }
+            }
+          };
+
           TauriApi.onEvent('tauri://drag-enter', (e) => {
             if (e.payload && e.payload.paths && e.payload.paths.length > 0) {
-              app.classList.add('drag-over');
-              dragOverlay.classList.remove('hidden');
+              this._osDragUpdateUi(e.payload, app, dragOverlay);
             }
           });
-  
+
           TauriApi.onEvent('tauri://drag-over', (e) => {
             if (e.payload && e.payload.paths && e.payload.paths.length > 0) {
-              app.classList.add('drag-over');
-              dragOverlay.classList.remove('hidden');
+              this._osDragUpdateUi(e.payload, app, dragOverlay);
             }
           });
-  
+
           TauriApi.onEvent('tauri://drag-drop', async (event) => {
-            app.classList.remove('drag-over');
-            dragOverlay.classList.add('hidden');
-            // 目录/文件统一分发：目录进工作区（已有不同工作区时弹确认），文件开 tab。
-            // 注意：不要在此先 showLoading——加载遮罩 z-index(10000) 会盖住确认框，
-            // 导致切换工作区确认框点不到而卡在加载页；加载由 openFolderPath 内部负责。
-            await this.openPathsSmart(event.payload.paths || []);
+            const payload = (event && event.payload) || {};
+            const paths = payload.paths || [];
+            const pos = this._osDragLogicalPos(payload.position);
+            this._osDragResetUi(app, dragOverlay);
+            // 编辑器落点：插入引用；返回 false（非图片/md 类型、非编辑器位置、极端时序）
+            // 回落打开语义。注意：不要在此先 showLoading——加载遮罩 z-index(10000) 会盖住
+            // 确认框导致切换工作区确认框点不到而卡在加载页；加载由 openFolderPath 内部负责。
+            if (pos && paths.length && this._insertOsDragAtEditor(paths, pos.x, pos.y)) return;
+            await this.openPathsSmart(paths);
           });
-  
+
           TauriApi.onEvent('tauri://drag-leave', () => {
-            app.classList.remove('drag-over');
-            dragOverlay.classList.add('hidden');
+            this._osDragResetUi(app, dragOverlay);
           });
         } else {
           app.addEventListener('dragover', (e) => {

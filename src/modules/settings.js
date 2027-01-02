@@ -706,6 +706,11 @@
       async applyPendingSettings() {
         await this.applySettings();
         this.applyLanguage();       // 语言/界面文本生效
+        // 语言切换必须重渲染预览：applySettings 只清缓存/切类，不重渲染——
+        // 预览里的 i18n 文案（复制按钮、语言徽章的「纯文本」）会残留旧语言直到下次编辑。
+        // 同时刷新 WYSIWYG 遮罩（缓存指纹已含 settings.language，重挂走新文案）。
+        // 防御式调用：测试桩/降级环境可能无 updatePreview。
+        if (typeof this.updatePreview === 'function') this.updatePreview();
         this.applyWindowBehavior(); // 托盘显隐生效
         this.saveSettings();        // 应用 = 落盘
         // 应用即确认：快照推进到当前值，之后「取消」回滚到最近一次应用/保存的状态

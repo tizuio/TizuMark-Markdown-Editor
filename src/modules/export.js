@@ -1053,7 +1053,7 @@
           clone.style.overflow = '';
           clone.style.height = '';
 
-          clone.querySelectorAll('.copy-btn').forEach(el => el.remove());
+          clone.querySelectorAll('.copy-btn, .lang-badge').forEach(el => el.remove());
           const abbrData = clone.querySelector('#abbr-data');
           if (abbrData) abbrData.remove();
           // 摘掉 KaTeX 的 MathML 副本（不依赖 clip-path 隐藏，详见 _stripKatexMathml）
@@ -1433,7 +1433,7 @@
           clone.style.overflow = '';
           clone.style.height = '';
   
-          clone.querySelectorAll('.copy-btn').forEach(el => el.remove());
+          clone.querySelectorAll('.copy-btn, .lang-badge').forEach(el => el.remove());
           const abbrData = clone.querySelector('#abbr-data');
           if (abbrData) abbrData.remove();
   
@@ -1679,7 +1679,7 @@
 
           // ---- 1) 离屏宿主：在本文档内，样式与阅读模式同源，用于度量与图片内联 ----
           const source = this.preview.cloneNode(true);
-          source.querySelectorAll('.copy-btn').forEach(el => el.remove());
+          source.querySelectorAll('.copy-btn, .lang-badge').forEach(el => el.remove());
           const abbrData = source.querySelector('#abbr-data');
           if (abbrData) abbrData.remove();
           this._stripKatexMathml(source);
@@ -2188,7 +2188,7 @@
       // PrintToPdf 与回退系统打印两条路径共用，避免口径分叉。
       async _preparePdfClone() {
         const clone = this.preview.cloneNode(true);
-        clone.querySelectorAll('.copy-btn, #abbr-data').forEach(el => el.remove());
+        clone.querySelectorAll('.copy-btn, .lang-badge, #abbr-data').forEach(el => el.remove());
         // 摘掉 KaTeX 的 MathML 副本：打印管线一旦不认 clip-path，它就会平铺成第二份公式文本
         this._stripKatexMathml(clone);
         await this._inlineImagesForExport(clone, this.activeTab.filePath);

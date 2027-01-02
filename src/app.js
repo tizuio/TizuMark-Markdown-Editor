@@ -301,6 +301,9 @@ class MarkdownEditor {
     // 终态重测 + 锚点恢复 + WYSIWYG 遮罩重建（详见 modules/layout.js 顶部说明）。
     this.initWindowResizeRecheck();
 
+    // 语言徽章点击委托（issue#140）：文档级只挂一次，面板 body 级浮层在模块内自管
+    if (window.LangPicker && typeof window.LangPicker.init === 'function') window.LangPicker.init();
+
     // 应用退出时全量 revoke Blob URL，避免 WebView 存活期内泄漏（LRU 兜底外的一刀切）
     window.addEventListener('beforeunload', (e) => {
       if (this._imageURLCache && typeof URL !== 'undefined' && URL.revokeObjectURL) {

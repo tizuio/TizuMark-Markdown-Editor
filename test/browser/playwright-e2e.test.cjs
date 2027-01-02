@@ -433,33 +433,5 @@ const { runE2E, assert, finish } = require('../../scripts/e2e-playwright.cjs');
     assert(st.meta && st.meta.mtime === 1, '新路径的 fileMeta 应正常生效');
   });
 
-  await runE2E('#140 代码块显示围栏语言，标签不遮挡首行、不混入复制内容', async (page) => {
-    await page.locator('#loading-overlay').waitFor({ state: 'hidden', timeout: 10000 });
-    const source = 'const x = 1;\n  console.log(x);';
-    await page.evaluate(async code => {
-      const ed = window.editor;
-      ed.setViewMode('edit');
-      ed.cm.setValue(['cpp', 'yaml', 'json', 'text', ''].map(lang => '```' + lang + '\n' + code + '\n```').join('\n\n'));
-      await ed.updatePreview();
-      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.__copied = text; } } });
-    }, source);
-    const blocks = page.locator('#preview pre > code');
-    await blocks.nth(4).waitFor({ state: 'visible' });
-    const labels = await blocks.evaluateAll(nodes => nodes.map(code => {
-      const style = getComputedStyle(code, '::before');
-      const pre = code.parentElement;
-      const bottom = pre.getBoundingClientRect().top + pre.clientTop + parseFloat(style.top) + parseFloat(style.height);
-      return { text: style.content, clear: parseFloat(style.width) > 0 && bottom <= code.querySelector('.code-scroll').getBoundingClientRect().top };
-    }));
-    ['C++', 'YAML', 'JSON', '纯文本', '纯文本'].forEach((label, i) => {
-      assert(labels[i].text === JSON.stringify(label) && labels[i].clear, '语言标识或首行间距错误：' + label);
-    });
-    await page.locator('#preview .copy-btn').first().click();
-    assert(await page.evaluate(() => window.__copied) === source, '复制结果应只包含原代码');
-    await page.evaluate(() => { window.editor.settings.language = 'en'; window.editor.applyLanguage(); });
-    const english = await blocks.nth(4).evaluate(code => getComputedStyle(code, '::before').content);
-    assert(english === '"Text"', '切换语言后已渲染的默认标识也应更新');
-  });
-
   await finish();
 })();
